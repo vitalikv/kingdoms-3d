@@ -15,6 +15,7 @@ export class RendererManager extends ContextSingleton {
   private minimap!: Minimap;
   private textures!: Textures;
   private models!: GLTF;
+  private scenery!: GLTF;
   private shadowKey = '';
   private landscape?: Landscape;
 
@@ -34,15 +35,17 @@ export class RendererManager extends ContextSingleton {
   }
 
   public async loadAssets(assets: AssetUrls): Promise<void> {
-    [this.textures, this.models] = await Promise.all([
+    const loader = new GLTFLoader();
+    [this.textures, this.models, this.scenery] = await Promise.all([
       loadTextures(assets),
-      new GLTFLoader().loadAsync(assets.models),
+      loader.loadAsync(assets.models),
+      loader.loadAsync(assets.scenery),
     ]);
     this.scene.add(makeSky(this.textures.noise));
   }
 
   public setMap(env: Environment, type: number): Landscape {
-    const world = new Landscape(env, this.textures, this.models);
+    const world = new Landscape(env, this.textures, this.models, this.scenery.scene);
     this.landscape?.dispose();
     this.landscape = world;
     this.scene.add(world.root);

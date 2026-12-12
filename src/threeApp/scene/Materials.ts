@@ -49,6 +49,7 @@ export function sharedUniforms(env: Environment, textures: Textures, reflection:
     span: { value: env.size },
     spacing: { value: env.step },
     selection: { value: new T.Vector3() },
+    source: { value: new T.Vector3() },
     destination: { value: new T.Vector3() },
     range: { value: 100 },
     air: { value: 1 },
@@ -222,14 +223,15 @@ export function groundMaterial(uniforms: SharedUniforms) {
     float shade=data.a;
     vec3 c=light(ground,N,lit)*mix(vec3(.08,.16,.28),vec3(1.),shade);
     // Draw the marks on the actual terrain so they follow slopes and ridges.
-    if(selection.z>0.) {
-      float r=max(.52,range*.007);
+    if(selection.z>0. || source.z>0.) {
+      float r=max(max(.52,source.z),range*.007);
+      float width=source.z>0. ? min(r,.28+range*.024) : r;
       float feather=max(.009,range*.001);
-      float radius=distance(p,selection.xy);
+      float radius=distance(p,source.z>0. ? source.xy : selection.xy);
       float rim=abs(radius-r);
       c=mix(c,vec3(1.,.73,.19),.14*(1.-smoothstep(r-feather,r,radius)));
-      c=mix(c,vec3(.16,.095,.03),1.-smoothstep(.062*r,.062*r+feather,rim));
-      c=mix(c,vec3(1.,.875,.41),1.-smoothstep(.035*r,.035*r+feather,rim));
+      c=mix(c,vec3(.16,.095,.03),1.-smoothstep(.062*width,.062*width+feather,rim));
+      c=mix(c,vec3(1.,.875,.41),1.-smoothstep(.035*width,.035*width+feather,rim));
       if(destination.z>0.) {
         float target=distance(p,destination.xy);
         float dotRing=min(abs(target-.48*r),target*.4);
@@ -239,7 +241,7 @@ export function groundMaterial(uniforms: SharedUniforms) {
     gl_FragColor=vec4(atmosphere(c),1.);
   `,
     `
-    uniform vec3 selection, destination;
+    uniform vec3 selection, destination, source;
     uniform sampler2D heights, grass, cliff, rock, scree;
   `
   );

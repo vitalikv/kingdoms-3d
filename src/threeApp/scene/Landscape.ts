@@ -1,7 +1,9 @@
 import * as T from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { sampler, smooth } from '../terrain/Terrain';
-import type { Environment, HeightSampler } from '../terrain/TerrainTypes';
+import type { Environment, HeightSampler, SourceInfo } from '../terrain/TerrainTypes';
+import { obstacleRadius, sourceInfo } from '../terrain/Resources';
+import type { PropHit } from '../interaction/PropPicking';
 import { workerMaterial, sharedUniforms, type SharedUniforms, type Textures } from './Materials';
 import { Foliage } from './Foliage';
 import { TerrainTiles } from './TerrainTiles';
@@ -12,6 +14,7 @@ export class Landscape {
   public readonly env: Environment;
   public readonly at: HeightSampler;
   public readonly party: Party;
+  private inspected: PropHit | null = null;
 
   private readonly mirror = new T.PerspectiveCamera();
   private readonly target = new T.WebGLRenderTarget(640, 384);
@@ -19,14 +22,45 @@ export class Landscape {
   private readonly tiles: TerrainTiles;
   private readonly vegetation: Foliage;
 
-  constructor(env: Environment, textures: Textures, models: GLTF) {
+  constructor(env: Environment, textures: Textures, models: GLTF, scenery: T.Object3D) {
     this.env = env;
     this.at = sampler(env);
     this.uniforms = sharedUniforms(env, textures, this.target.texture);
     this.tiles = new TerrainTiles(this.root, env, this.uniforms);
-    this.vegetation = new Foliage(this.root, env, this.uniforms, this.at);
+    this.vegetation = new Foliage(this.root, env, this.uniforms, this.at, scenery);
     this.party = new Party(env, this.at, models, workerMaterial(this.uniforms), this.uniforms);
     this.root.add(this.party.root);
+  }
+
+  public get source(): SourceInfo | null {
+    const hit = this.inspected;
+    return hit && sourceInfo(hit.patch, hit.kind, hit.index);
+  }
+
+  public get sourceMarker() {
+    return this.uniforms.source.value;
+  }
+
+  public deselect(): void {
+    this.party.deselect();
+    this.inspected = null;
+    this.sourceMarker.set(0, 0, 0);
+  }
+
+  public click(caster: T.Raycaster): boolean {
+    return this.party.click(caster, (limit) => {
+      const hit = this.vegetation.pick(caster, limit);
+      const prev = this.inspected;
+      if (!hit || (prev?.patch === hit.patch && prev.kind === hit.kind && prev.index === hit.index)) {
+        this.inspected = null;
+        this.sourceMarker.set(0, 0, 0);
+      } else {
+        this.inspected = hit;
+        const items = hit.patch[hit.kind], i = hit.index * 6;
+        this.sourceMarker.set(items[i], items[i + 2], obstacleRadius(hit.kind, items[i + 3]));
+      }
+      return !!hit;
+    });
   }
 
   public reflect(renderer: T.WebGLRenderer, scene: T.Scene): void {

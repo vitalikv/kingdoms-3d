@@ -3,7 +3,7 @@ import { TYPES, SIZES, type MapSettings } from '@/core/MapSettings';
 import { ResourceManager } from '@/core/ResourceManager';
 import { WorkerManager } from '@/threeApp/worker/WorkerManager';
 import type { OrderState, WorkerToMainMsg } from '@/threeApp/worker/WorkerTypes';
-import { bindResourceBar } from './ResourceBar';
+import { bindResourceBar, showSource } from './ResourceBar';
 
 const sizes = ['Малая', 'Средняя', 'Большая'];
 const orderText: Record<OrderState, string> = {
@@ -66,6 +66,7 @@ export class UiMain extends ContextSingleton {
       case 'order': {
         const order = element('#order');
         this.stage.classList.toggle('selected', !!msg.label);
+        showSource(element('#source'), msg.source);
         order.hidden = !msg.label;
         order.textContent = msg.label ? msg.label + ' · ' + orderText[msg.state] : '';
         break;
@@ -152,6 +153,7 @@ export class UiMain extends ContextSingleton {
     };
     this.play.onclick = () => this.changeMode(true);
     element('#back').onclick = () => this.changeMode(false);
+    element('#source-close').onclick = () => this.worker.send({ type: 'deselect' });
     element('#overview').onclick = () => {
       this.setOverview(!this.overview);
       this.worker.send({ type: 'overview', enabled: this.overview });

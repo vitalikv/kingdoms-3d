@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { TYPES, SIZES } from '../src/core/MapSettings.ts';
 import { clearPitch, createMap, sampler, TILE, tileIndices } from '../src/threeApp/terrain/Terrain.ts';
 import { generateEnvironment } from '../src/threeApp/terrain/Environment.ts';
+import { walkableGrid } from '../src/threeApp/terrain/Navigation.ts';
 
 test('seed reproduces the terrain, natural cover and instance positions', () => {
   const settings = { seed: 24178, size: SIZES[0], type: 1 };
@@ -56,6 +57,7 @@ test('the 2048 map uses bounded tiles and puts the forest on dry ground', () => 
   assert.equal(env.field.length, env.values.length * 4);
   assert.equal(env.patches.length, 256);
   const at = sampler(env);
+  assert.deepEqual(env.free, walkableGrid(env.size, at, env.patches));
   for (const p of env.patches) {
     for (const trees of [p.pine, p.birch])
       for (let i = 0; i < trees.length; i += 6) {

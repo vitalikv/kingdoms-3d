@@ -1,11 +1,12 @@
 import type { MapSettings } from '@/core/MapSettings';
 import { generateEnvironment } from '../terrain/Environment';
+import { PROP_KINDS } from '../terrain/TerrainTypes';
 
 self.onmessage = ({ data }: MessageEvent<MapSettings>) => {
   const environment = generateEnvironment(data);
   const buffers: Transferable[] = [environment.field.buffer, environment.values.buffer, environment.free.buffer];
   for (const tile of environment.patches) {
-    buffers.push(tile.pine.buffer, tile.birch.buffer, tile.rock.buffer);
+    for (const kind of PROP_KINDS) buffers.push(tile[kind].buffer, tile.remaining[kind].buffer);
   }
   self.postMessage(environment, buffers);
 };

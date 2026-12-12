@@ -105,7 +105,9 @@ export class Party {
       units.map((u) => u.mesh),
       false
     );
-    if (hit && hit.distance <= limit) return units.find((u) => u.mesh === hit.object);
+    if (hit && hit.distance <= limit) {
+      return { unit: units.find((u) => u.mesh === hit.object)!, distance: hit.distance };
+    }
     // Keep the gaps between legs and small, distant figures easy to tap.
     let closest = null,
       best = Infinity;
@@ -117,7 +119,7 @@ export class Party {
       const distance = caster.ray.origin.distanceTo(feet);
       const miss = caster.ray.distanceSqToSegment(feet, head);
       if (distance <= limit + 0.15 && miss < best && miss < Math.max(0.19, distance * 0.006) ** 2) {
-        closest = unit;
+        closest = { unit, distance };
         best = miss;
       }
     }
@@ -136,11 +138,16 @@ export class Party {
     this.mark();
   }
 
-  public click(caster: T.Raycaster): boolean {
+  public click(caster: T.Raycaster, inspect?: (limit: number) => boolean): boolean {
     const hit = terrainHit(caster.ray, this.env, this.at);
-    const unit = this.pick(caster, hit ? hit.distance + 0.02 : Infinity);
-    if (unit) {
-      this.current = unit === this.selected ? null : unit;
+    const { origin, direction } = caster.ray;
+    const limit = hit?.distance ?? (direction.y < 0 ? -origin.y / direction.y : Infinity);
+    const picked = this.pick(caster, limit + 0.02);
+    // Проверяем объекты перед персонажем и поверхностью земли до выдачи приказа.
+    if (inspect?.(Math.min(limit, picked?.distance ?? Infinity))) {
+      this.current = null;
+    } else if (picked) {
+      this.current = picked.unit === this.selected ? null : picked.unit;
     } else if (this.selected) {
       if (!hit) return false;
       const others = this.units.filter((u) => u !== this.selected).map((u) => u.path.at(-1) ?? u.rig.position);

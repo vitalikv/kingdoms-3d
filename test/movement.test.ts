@@ -23,7 +23,7 @@ test('picking hits the first hillside, including the split inside a terrain cell
 });
 
 const flat = (x: number, z: number) => (Math.max(Math.abs(x), Math.abs(z)) >= 8 ? -1 : 2);
-const empty = { pine: [], birch: [], rock: [] };
+const empty = { pine: [], birch: [], rock: [], berry: [], clay: [], ironOre: [], gold: [] };
 test('routes go around obstacles, preserve the exact endpoint and reject disconnected land', () => {
   const from = { x: -3, z: 0.25 },
     to = { x: 3.27, z: 0.25 };
@@ -95,6 +95,22 @@ test('one selected worker can be redirected, walks on the terrain and returns to
   assert.equal(miner.rig.position.x, 2);
   click(2, 0);
   assert.equal(party.selected, null);
+  assert.equal(uniforms.selection.value.z, 0);
+  party.dispose();
+});
+
+test('осмотр объекта снимает выбор работника и сохраняет уже заданный маршрут', async () => {
+  const { party, click, uniforms } = await setupParty();
+  click(0, 0);
+  const worker = party.selected!;
+  click(0, 3);
+  const ray = new T.Raycaster(new T.Vector3(2, 7, 0), new T.Vector3(0, -1, 0));
+  party.click(ray, (limit) => {
+    assert.ok(limit > 0 && limit < 4, 'луч ограничен персонажем перед точкой на земле');
+    return true;
+  });
+  assert.equal(party.selected, null);
+  assert.deepEqual(worker.path.at(-1), { x: 0, z: 3 });
   assert.equal(uniforms.selection.value.z, 0);
   party.dispose();
 });

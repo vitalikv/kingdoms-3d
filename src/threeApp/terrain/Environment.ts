@@ -1,8 +1,16 @@
 import { createMap, elevation, randomGenerator, sampler, smooth, TILE } from './Terrain.ts';
-import { walkableGrid } from './Navigation.ts';
+import { blockObstacle, walkableGrid } from './Navigation.ts';
+import { capacity, obstacleRadius } from './Resources.ts';
 import { roster, partyRadius, unitNames } from '../units/Roster.ts';
 import type { MapSettings } from '../../core/MapSettings.ts';
-import type { Environment, HeightGrid, StartingParty, Patch, PropKind } from './TerrainTypes.ts';
+import {
+  PROP_KINDS,
+  type Environment,
+  type HeightGrid,
+  type HeightSampler,
+  type StartingParty,
+  type PropKind,
+} from './TerrainTypes.ts';
 
 type TerrainMap = ReturnType<typeof createMap>;
 
@@ -85,18 +93,22 @@ function startingParty(grid: HeightGrid, startX: number, type: number): Starting
   return { x, z, yaw, workers };
 }
 
-function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, start: StartingParty): Patch[] {
+function byKind<T>(create: (kind: PropKind) => T): Record<PropKind, T> {
+  const result = {} as Record<PropKind, T>;
+  for (const kind of PROP_KINDS) result[kind] = create(kind);
+  return result;
+}
+
+function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, start: StartingParty) {
   const { size, step, n, seed, type } = map;
   const { cells } = grid;
   const at = sampler(grid);
   const span = TILE * step,
     count = cells / TILE;
-  const patches: Patch<number[]>[] = Array.from({ length: count * count }, (_, index) => ({
+  const patches = Array.from({ length: count * count }, (_, index) => ({
     x: (index % count) * span - size / 2,
     z: Math.floor(index / count) * span - size / 2,
-    pine: [],
-    birch: [],
-    rock: [],
+    ...byKind<number[]>(() => []),
   }));
   const random = randomGenerator(seed * 101 + 27);
   const sx = Math.sin(start.yaw),
@@ -112,13 +124,13 @@ function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, st
     const dx = x - start.x,
       dz = z - start.z;
     const clearance = kind === 'rock' ? partyRadius + scale + 1.2 : 7;
-    if (dx * dx + dz * dz < clearance * clearance) return;
+    if (dx * dx + dz * dz < clearance * clearance) return false;
     // The camera is farther back on portrait screens.
     const along = dx * sx + dz * sz;
-    if (kind !== 'rock' && along > 0 && along < 23 && Math.abs(dx * sz - dz * sx) < 4) return;
+    if (kind !== 'rock' && along > 0 && along < 23 && Math.abs(dx * sz - dz * sx) < 4) return false;
     const patch = patches[Math.floor((x + size / 2) / span) + count * Math.floor((z + size / 2) / span)];
     patch[kind].push(x, h, z, scale, angle, tint);
-    const radius = ((kind === 'rock' ? 1.4 : kind === 'pine' ? 0.31 : 0.47) * scale) / step;
+    const radius = ((kind === 'pine' ? 0.31 : kind === 'birch' ? 0.47 : 1.4) * scale) / step;
     const r = Math.ceil(radius);
     const u = (x + size / 2) / step,
       v = (z + size / 2) / step;
@@ -129,6 +141,7 @@ function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, st
         const k = 4 * (i + j * stride) + 3;
         field[k] *= 1 - 0.49 * (1 - d) ** 2;
       }
+    return true;
   }
 
   const gap = 3.35;
@@ -163,13 +176,89 @@ function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, st
       }
     }
 
-  return patches.map(({ x, z, pine, birch, rock }) => ({
-    x,
-    z,
-    pine: new Float32Array(pine),
-    birch: new Float32Array(birch),
-    rock: new Float32Array(rock),
-  }));
+  // Сетка леса и валунов позволяет проверять свободное место через границы участков.
+  const free = walkableGrid(size, at, patches);
+  scatterSources(map, start, at, free, plant);
+  const tiles = patches.map((patch) => {
+    const items = byKind((kind) => new Float32Array(patch[kind]));
+    const remaining = byKind((kind) => {
+      const amounts = new Uint16Array(items[kind].length / 6);
+      for (let i = 0; i < amounts.length; i++) amounts[i] = capacity(kind, items[kind][i * 6 + 3]);
+      return amounts;
+    });
+    return { x: patch.x, z: patch.z, ...items, remaining };
+  });
+  return { patches: tiles, free };
+}
+
+type GroundSource = 'berry' | 'clay' | 'ironOre' | 'gold';
+
+function scatterSources(
+  { size, seed, n }: TerrainMap,
+  start: StartingParty,
+  at: HeightSampler,
+  free: Uint8Array,
+  place: (kind: GroundSource, x: number, z: number, y: number, scale: number) => boolean
+) {
+  const random = randomGenerator(seed * 313 + 41);
+  const half = size / 2;
+
+  function add(kind: GroundSource, x: number, z: number) {
+    const h = at(x, z);
+    if (h < 0.4 || (kind === 'berry' && h > 32)) return false;
+    const scale = kind === 'berry' ? 0.84 + 0.38 * random() : 1.12 + 0.68 * random();
+    // Оставляем свободный подход и отбрасываем крутые склоны и кромку воды.
+    const margin = obstacleRadius(kind, scale) + 0.8;
+    if (Math.max(Math.abs(x), Math.abs(z)) + margin >= half) return false;
+    for (let j = Math.floor(z - margin); j <= z + margin; j++)
+      for (let i = Math.floor(x - margin); i <= x + margin; i++) {
+        if ((i + 0.5 - x) ** 2 + (j + 0.5 - z) ** 2 > margin * margin) continue;
+        if (!free[(j + half) * size + i + half]) return false;
+        if (Math.abs(at(i + 0.5, j + 0.5) - h) > scale * 0.48) return false;
+      }
+    if (!place(kind, x, z, h, scale)) return false;
+    blockObstacle(free, size, kind, x, z, scale);
+    return true;
+  }
+
+  // Сначала ищем места за отрядом, на том же берегу, что и стартовая поляна.
+  function nearby(kind: GroundSource, distance: number, side: number) {
+    for (let i = 0; i < 80; i++) {
+      const angle = start.yaw + (i < 2 ? (i ? -side : side) * 2.48 : random() * Math.PI * 2);
+      const r = distance + i * 0.24;
+      const dx = Math.sin(angle), dz = Math.cos(angle);
+      let dry = true;
+      for (let d = 1; d < r; d++) {
+        if (at(start.x + d * dx, start.z + d * dz) < 0.1) {
+          dry = false;
+          break;
+        }
+      }
+      if (dry && add(kind, start.x + r * dx, start.z + r * dz)) return;
+    }
+  }
+  nearby('berry', 7.4, -1);
+  nearby('clay', 13, 1);
+  nearby('ironOre', 23, -1);
+  nearby('gold', 42, 1);
+
+  for (let i = 0; i < size * size / 120; i++) {
+    const x = (random() - 0.5) * size, z = (random() - 0.5) * size;
+    const h = at(x, z);
+    if (h < 0.4) continue;
+    // Ягоды растут группами на полянах, глина чаще у воды, руды чаще на возвышенностях.
+    const roll = random();
+    if (roll < 0.45 && n(x / 37, z / 42) > 0.4) {
+      if (add('berry', x, z)) {
+        const a = random() * Math.PI * 2;
+        add('berry', x + 3.2 * Math.cos(a), z + 3.2 * Math.sin(a));
+      }
+    } else if (roll > 0.9 || (roll > 0.68 && h < 3)) {
+      add('clay', x, z);
+    } else if (roll > 0.72 || (roll > 0.53 && h > 9)) {
+      add(random() < 0.22 ? 'gold' : 'ironOre', x, z);
+    }
+  }
 }
 
 export function generateEnvironment(settings: MapSettings): Environment {
@@ -178,7 +267,6 @@ export function generateEnvironment(settings: MapSettings): Environment {
   const field = surface(map, grid);
   const startX = map.type === 0 ? map.river(0) : map.type === 1 ? -37 : 0;
   const start = startingParty(grid, startX, map.type);
-  const patches = scatter(map, grid, field, start);
-  const free = walkableGrid(grid.size, sampler(grid), patches);
+  const { patches, free } = scatter(map, grid, field, start);
   return { ...grid, field, patches, startX, start, free };
 }

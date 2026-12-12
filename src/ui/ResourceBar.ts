@@ -1,5 +1,7 @@
 import { ResourceManager, resourceKinds, type ResourceKind } from '@/core/ResourceManager';
 import { unitNames } from '@/threeApp/units/Roster';
+import { sourceResource } from '@/threeApp/terrain/Resources';
+import type { PropKind, SourceInfo } from '@/threeApp/terrain/TerrainTypes';
 import icons from './resources.svg?raw';
 import './resources.css';
 
@@ -15,6 +17,30 @@ const info = {
 
 const numbers = new Intl.NumberFormat('ru-RU');
 const compact = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 0 });
+
+const sourceNames: Record<PropKind, string> = {
+  pine: 'Сосна',
+  birch: 'Берёза',
+  rock: 'Валун',
+  berry: 'Ягодный куст',
+  clay: 'Залежи глины',
+  ironOre: 'Железная жила',
+  gold: 'Золотая жила',
+};
+
+export function showSource(card: HTMLElement, source: SourceInfo | null): void {
+  card.hidden = !source;
+  if (!source) return;
+  const { kind, remaining, capacity } = source;
+  const resource = sourceResource[kind];
+  card.querySelector('use')!.setAttribute('href', '#res-' + resource);
+  card.querySelector('#source-name')!.textContent = sourceNames[kind];
+  card.querySelector('#source-type')!.textContent = info[resource][0];
+  card.querySelector('#source-left')!.textContent = `Осталось ${numbers.format(remaining)} из ${numbers.format(capacity)}`;
+  const bar = card.querySelector('progress')!;
+  bar.max = capacity;
+  bar.value = remaining;
+}
 
 export function bindResourceBar(bar: HTMLElement): void {
   const manager = ResourceManager.inst();

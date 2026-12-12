@@ -1,4 +1,5 @@
 import type { MapSettings } from '@/core/MapSettings';
+import type { SourceInfo } from '../terrain/TerrainTypes';
 
 export interface Viewport {
   width: number;
@@ -9,6 +10,7 @@ export interface Viewport {
 
 export interface AssetUrls {
   models: string;
+  scenery: string;
   grass: string;
   scree: string;
   cliff: string;
@@ -38,7 +40,7 @@ export type MainToWorkerMsg =
   | { type: 'mode'; playing: boolean; viewport: Viewport }
   | { type: 'motion'; reducedMotion: boolean }
   | { type: 'overview'; enabled: boolean }
-  | { type: 'center' | 'north' | 'blur' }
+  | { type: 'center' | 'north' | 'blur' | 'deselect' }
   | { type: 'zoom'; factor: number }
   | { type: 'wheel'; deltaY: number }
   | { type: 'locate'; x: number; y: number }
@@ -51,5 +53,5 @@ export type WorkerToMainMsg =
   | { type: 'ready'; id: number }
   | { type: 'menu' }
   | { type: 'drag'; active: boolean }
-  | { type: 'order'; label: string | null; state: OrderState }
+  | { type: 'order'; label: string | null; state: OrderState; source: SourceInfo | null }
   | { type: 'error'; message: string };

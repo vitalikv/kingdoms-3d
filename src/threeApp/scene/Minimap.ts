@@ -97,5 +97,16 @@ export class Minimap {
     };
     for (const unit of units) if (unit !== selected) drawUnit(unit);
     if (selected) drawUnit(selected);
+    const marker = world.sourceMarker;
+    if (marker.z > 0) {
+      ctx.beginPath();
+      ctx.arc((0.5 + marker.x / size) * side, (0.5 + marker.y / size) * side, 11, 0, Math.PI * 2);
+      ctx.strokeStyle = '#34220f';
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffdb72';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
   }
 }

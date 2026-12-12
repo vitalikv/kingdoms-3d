@@ -19,9 +19,19 @@ export interface StartingParty extends PointXZ {
   workers: (PointXZ & { name: UnitName; y: number })[];
 }
 
-export const PROP_KINDS = ['pine', 'birch', 'rock'] as const;
+export const PROP_KINDS = ['pine', 'birch', 'rock', 'berry', 'clay', 'ironOre', 'gold'] as const;
 export type PropKind = (typeof PROP_KINDS)[number];
-export type Patch<T = Float32Array> = PointXZ & Record<PropKind, T>;
+// Each instance keeps the same six floats for position, scale, angle and tint.
+// The remaining quantity is indexed separately by the same instance number.
+export type Patch = PointXZ & Record<PropKind, Float32Array> & {
+  remaining: Record<PropKind, Uint16Array>;
+};
+
+export interface SourceInfo {
+  kind: PropKind;
+  remaining: number;
+  capacity: number;
+}
 
 export interface NavigationGrid {
   size: number;

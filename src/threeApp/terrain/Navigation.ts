@@ -1,4 +1,5 @@
 import type { Ray } from 'three';
+import { obstacleRadius } from './Resources.ts';
 import {
   PROP_KINDS,
   type HeightSampler,
@@ -73,17 +74,21 @@ export function walkableGrid(size: number, at: HeightSampler, patches: Record<Pr
     for (const kind of PROP_KINDS) {
       const items = patch[kind];
       for (let k = 0; k < items.length; k += 6) {
-        const x = items[k] + half,
-          z = items[k + 2] + half,
-          scale = items[k + 3];
-        // Cover at least one cell even if a trunk sits on a grid corner.
-        const r = Math.max(Math.SQRT1_2, kind === 'rock' ? scale + 0.46 : 0.66 + scale * 0.022);
-        for (let j = Math.max(0, Math.floor(z - r)); j <= z + r && j < size; j++)
-          for (let i = Math.max(0, Math.floor(x - r)); i <= x + r && i < size; i++)
-            if ((i + 0.5 - x) ** 2 + (j + 0.5 - z) ** 2 <= r * r) free[j * size + i] = 0;
+        blockObstacle(free, size, kind, items[k], items[k + 2], items[k + 3]);
       }
     }
   return free;
+}
+
+export function blockObstacle(free: Uint8Array, size: number, kind: PropKind, x: number, z: number, scale: number) {
+  // При расстановке ещё нет готовых Float32Array. Границы должны совпадать
+  // с повторным расчётом сетки по позициям и масштабам из переданных буферов.
+  x = Math.fround(x) + size / 2;
+  z = Math.fround(z) + size / 2;
+  const radius = obstacleRadius(kind, Math.fround(scale));
+  for (let j = Math.max(0, Math.floor(z - radius)); j <= z + radius && j < size; j++)
+    for (let i = Math.max(0, Math.floor(x - radius)); i <= x + radius && i < size; i++)
+      if ((i + 0.5 - x) ** 2 + (j + 0.5 - z) ** 2 <= radius * radius) free[j * size + i] = 0;
 }
 
 // Test every square crossed by a straight segment, including both

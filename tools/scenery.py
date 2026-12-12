@@ -264,6 +264,109 @@ for i in range(5):
     x,y=rng.uniform(-.4,.4),rng.uniform(-.4,.4)
     cluster((x,y,rng.uniform(.18,.38)),(.085,.085,.057),'fffcdb' if i%2 else 'efb433')
 finish('Flowers',(-9,-6,0))
+
+# Resource models use local ground level z=0. The game places the same
+# instanced mesh at different scales and switches to the Low variant at distance.
+def berry_bush(low):
+    cluster((0,0,.25),(.67,.6,.51),'314b22',.19)
+    for i in range(7):
+        a = i * 2.4
+        outward = V((cos(a), sin(a), 0))
+        side = V((-sin(a), cos(a), 0))
+        center = outward * (.42 if i < 6 else 0) + V((0, 0, .5+.17*sin(2*a) if i < 6 else .81))
+        if not low:
+            beam((0,0,-.18), center, .075, '64401d')
+        cluster(center, (.4,.39,.33), ['385826','486f2c','557830'][i%3], .19)
+        if low:
+            cluster(center+outward*.34+V((0,0,.19)), (.17,.16,.15), 'e43726')
+            continue
+        # Fold each leaf along its central vein.
+        for j in range(36):
+            angle = j * 2.4
+            u = V((cos(angle),sin(angle),rng.uniform(-.65,2.4))).normalized()
+            v = V((-sin(angle),cos(angle),0)) * rng.uniform(.064,.102)
+            base = center + u * .25
+            mid = base + u * .16
+            end = base + u * rng.uniform(.24,.35) + V((0,0,-.05))
+            ridge = mid + V((0,0,.055))
+            green = rng.choice(['86a937','487327','508129','759834','335d2f'])
+            for sign in (-1,1):
+                edge = mid + sign*v
+                poly([base,edge,ridge],tone(green,.84+sign*.12))
+                poly([edge,end,ridge],tone(green,1+sign*.12))
+        for j in range(3):
+            height = rng.uniform(.12,.39) if j < 2 else .48
+            stem = center + outward*(.49**2-height**2)**.5 + side*rng.uniform(-.21,.21) + V((0,0,height))
+            beam(center,stem,.024,'5b4b1f')
+            for k in range(rng.randint(3,5)):
+                p = stem + side*(.086*cos(k*2.4)) + outward*(.09*sin(k*2.4)) - V((0,0,.043*k))
+                r = rng.uniform(.045,.069)
+                cluster(p,(r,r,r*1.08),rng.choice(['d41621','ff4227','ac1024','ed202c']),.055)
+                cap = p+V((0,0,r*.98))
+                poly([cap+V((-.016,0,0)),cap+V((.013,-.016,0)),cap+V((.013,.016,0))],'61231b')
+
+def clay_bank(low):
+    for x,y,z,r in [(0,.12,.02,.91),(-.19,.13,.31,.67),(.49,-.41,.03,.43),(-.46,-.51,0,.37)]:
+        # Stagger the warm seams between eroded ledges.
+        profile = [(-.21,1,'b34c2c'),(.32,.75,'e08348')] if low else [
+            (-.21,.97,'84381e'),(.05,1,'ba522b'),(.12,.97,'e68a48'),
+            (.16,.9,'8c3420'),(.19,.97,'cd612d'),(.28,.92,'ea8b51'),(.33,.79,'f4a266')]
+        ring_xy = [(cos(i*tau/10)*rng.uniform(.83,1.12),sin(i*tau/10)*rng.uniform(.69,.86)) for i in range(10)]
+        prev = None
+        for h,s,c in profile:
+            row = [(x+r*s*u+.18*h,y+r*s*v,z+h+.077*u+.035*v) for u,v in ring_xy]
+            if prev:
+                for j in range(len(row)):
+                    poly([prev[j-1],prev[j],row[j],row[j-1]],tone(c,rng.uniform(.85,1.04)))
+            prev = row
+        poly(row,'dc7741')
+    if not low:
+        for i in range(18):
+            a = i * 2.4
+            cluster((.91*cos(a),.78*sin(a),.03),(.13,.11,.096),rng.choice(['a14122','da7542','f39354']),.25)
+
+def ore(gold, low):
+    # Split rock faces with a seam that reaches around each outcrop.
+    ore_color = 'ffc337' if gold else 'b4ccdf'
+    base = '504542' if gold else '33384b'
+    for x,y,r,height in [(-.16,.16,.64,1.16),(.51,.13,.45,.72),(-.43,-.4,.48,.56),(.27,-.46,.4,.42)]:
+        n = 7
+        shape = [(cos(i*tau/n)*rng.uniform(.82,1.14),sin(i*tau/n)*rng.uniform(.83,1.08),rng.uniform(-.12,.12)) for i in range(n)]
+        prev = None
+        for h,s,c in [(-.45,.82,base),(.32,1,base),(.54,.91,'886128' if gold else '903f22'),
+                      (.62,.86,ore_color),(.86,.71,base),(1,.42,'776965' if gold else '6b7282')]:
+            row = [(x+r*(s*u+.2*h),y+r*s*v,height*(h+d+.18*u-.09*v)) for u,v,d in shape]
+            if c == ore_color:
+                seam = row
+            if prev:
+                for j in range(n):
+                    poly([prev[j-1],prev[j],row[j]],tone(c,rng.uniform(.72,1.12)))
+                    poly([prev[j-1],row[j],row[j-1]],tone(c,rng.uniform(.72,1.16)))
+            prev = row
+        poly(row,'746259' if gold else '5d626f')
+        if low:
+            continue
+        for p in seam + row[:3]:
+            color = rng.choice(['ffd451','ffae11','ffda6d'] if gold else ['aabfdb','d5e0e5','829aba'])
+            w = r*rng.uniform(.11,.23)
+            cluster(p,(w,w*.86,w*rng.uniform(.8,2.1)),color,.31)
+    if not low:
+        for i in range(16):
+            a = i*2.4
+            cluster((.91*cos(a),.8*sin(a),.04),(.13,.12,.14),base if i%4 else ore_color,.34)
+
+for low in (False, True):
+    suffix = 'Low' if low else ''
+    y = -15 if low else -12
+    berry_bush(low)
+    finish('BerryBush'+suffix,(4,y,0))
+    clay_bank(low)
+    finish('ClayDeposit'+suffix,(7,y,0))
+    ore(False,low)
+    finish('IronDeposit'+suffix,(10,y,0))
+    ore(True,low)
+    finish('GoldDeposit'+suffix,(13,y,0))
+
 # Keep a colored material in the editable library. Runtime uses one instanced material.
 mat=bpy.data.materials.new('Paint')
 mat.use_nodes=True

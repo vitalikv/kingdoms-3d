@@ -3,7 +3,7 @@ import { InputManager } from '../interaction/InputManager';
 import { CameraManager } from '../scene/CameraManager';
 import { RendererManager } from '../scene/RendererManager';
 import type { Environment } from '../terrain/TerrainTypes';
-import type { Party } from '../units/Party';
+import type { Landscape } from '../scene/Landscape';
 import { roster } from '../units/Roster';
 import TerrainWorker from './TerrainWorker.ts?worker&inline';
 import type { MainToWorkerMsg, WorkerToMainMsg, OrderState } from './WorkerTypes';
@@ -22,7 +22,7 @@ class RenderWorker {
   private readonly view = CameraManager.inst();
   private readonly input = InputManager.inst();
   private readonly renderer = RendererManager.inst();
-  private party?: Party;
+  private world?: Landscape;
   private terrain?: Worker;
   private pending?: Generation;
   private loaded = false;
@@ -61,7 +61,7 @@ class RenderWorker {
         break;
       case 'mode':
         this.clearInput();
-        this.party?.deselect();
+        this.world?.deselect();
         this.updateOrder(false);
         this.view.setViewport(msg.viewport, msg.playing);
         break;
@@ -69,7 +69,7 @@ class RenderWorker {
         this.clearInput();
         return;
       default:
-        if (!this.view.playing || !this.party || this.pending) return;
+        if (!this.view.playing || !this.world || this.pending) return;
         switch (msg.type) {
           case 'north':
             this.view.north();
@@ -83,13 +83,17 @@ class RenderWorker {
           case 'wheel':
             this.view.zoom(Math.exp(MathUtils.clamp(msg.deltaY, -150, 150) * 0.00165));
             break;
+          case 'deselect':
+            this.world.deselect();
+            this.updateOrder(false);
+            break;
           case 'locate':
             this.view.locate(msg.x, msg.y);
             break;
           case 'keydown':
             if (msg.code === 'Escape') {
-              if (!this.party.selected) return send({ type: 'menu' });
-              this.party.deselect();
+              if (!this.world.party.selected && !this.world.source) return send({ type: 'menu' });
+              this.world.deselect();
               this.updateOrder(false);
             } else if (msg.code === 'Home') this.view.reset();
             else if (msg.code === 'Minus') this.view.zoom(1.2);
@@ -108,7 +112,7 @@ class RenderWorker {
             if (dragging !== this.input.dragging) send({ type: 'drag', active: this.input.dragging });
             if (!action) return;
             if (action === 'click') {
-              const accepted = this.party.click(this.view.rayAt(msg.x, msg.y));
+              const accepted = this.world.click(this.view.rayAt(msg.x, msg.y));
               this.updateOrder(!accepted);
             }
             break;
@@ -139,7 +143,8 @@ class RenderWorker {
       task.terminate();
       if (this.terrain !== task) return;
       this.terrain = undefined;
-      this.party = this.renderer.setMap(data, request.settings.type).party;
+      this.world = this.renderer.setMap(data, request.settings.type);
+      this.updateOrder(false);
       this.pending = undefined;
       this.lastFrame = performance.now();
       this.renderer.render(this.time, true, false);
@@ -156,24 +161,30 @@ class RenderWorker {
       clearTimeout(this.blockedTimer);
       this.blockedTimer = blocked ? setTimeout(() => this.updateOrder(false), 1550) : undefined;
     }
-    const selected = this.party?.selected;
+    const selected = this.world?.party.selected;
+    const source = this.world?.source ?? null;
     const label = selected ? roster[selected.name].label : null;
     const state: OrderState =
       this.blockedTimer !== undefined ? 'blocked' : selected?.path.length ? 'walking' : 'idle';
-    if (this.order?.label === label && this.order.state === state) return;
-    this.order = { type: 'order', label, state };
+    const previous = this.order?.source;
+    if (
+      this.order?.label === label && this.order.state === state &&
+      previous?.kind === source?.kind && previous?.remaining === source?.remaining &&
+      previous?.capacity === source?.capacity
+    ) return;
+    this.order = { type: 'order', label, state, source };
     send(this.order);
   }
 
   private requestFrame(dirty = false): void {
-    if (!this.party || this.pending) return;
+    if (!this.world || this.pending) return;
     this.dirty ||= dirty;
     if (this.frameId === undefined) this.frameId = requestAnimationFrame(this.frame);
   }
 
   private readonly frame = (now: number): void => {
     this.frameId = undefined;
-    if (!this.party || this.pending) return;
+    if (!this.world || this.pending) return;
     const { playing, distance } = this.view;
     const moving = playing && this.input.moving;
     if (!this.dirty && !moving && now - this.lastFrame < 1000 / (playing ? 40 : 26)) {
@@ -184,7 +195,7 @@ class RenderWorker {
     this.lastFrame = now;
     if (!this.reducedMotion) this.time += dt;
     if (moving) this.input.update(dt);
-    const walking = playing && this.party.update(dt);
+    const walking = playing && this.world.party.update(dt);
     if (walking) this.updateOrder();
     const animateWater = !this.reducedMotion && distance <= 720;
     if (this.dirty || moving || walking || animateWater) {

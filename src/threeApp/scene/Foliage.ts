@@ -2,16 +2,18 @@ import * as T from 'three';
 import { randomGenerator, TILE } from '../terrain/Terrain';
 import { landscapeMaterial, type SharedUniforms } from './Materials';
 import { partyRadius } from '../units/Roster';
+import { pickProp, type PropBatch } from '../interaction/PropPicking';
+import { isTree } from '../terrain/Resources';
 import { getContext2D } from './Canvas2D';
 import { PROP_KINDS, type Environment, type HeightSampler, type PropKind } from '../terrain/TerrainTypes';
 
-type Plant = Exclude<PropKind, 'rock'> | 'grass';
-interface Batch {
-  mesh: T.InstancedMesh;
+type Plant = 'pine' | 'birch' | 'grass';
+const sceneryModels = { berry: 'BerryBush', clay: 'ClayDeposit', ironOre: 'IronDeposit', gold: 'GoldDeposit' };
+
+interface Batch extends PropBatch {
   geometries: T.BufferGeometry[];
   x: number;
   z: number;
-  stone: boolean;
 }
 
 // A branch, a spray of leaves and a clump of meadow grass. Each mask is
@@ -203,11 +205,13 @@ function rockGeometry(lod: number) {
 
 const propVertex = `
   wPos=(instanceMatrix*vec4(position,1.)).xyz;
+  vec2 foot=instanceMatrix[3].xz;
+  marked=source.z>0. && distance(foot,source.xy)<.001 ? 1. : 0.;
   #ifdef MEADOW
     // Keep the command markers visible through tall grass.
-    if(selection.z>0.) {
-      vec2 foot=instanceMatrix[3].xz;
-      float cover=smoothstep(.58,.88,distance(foot,selection.xy));
+    if(selection.z>0. || source.z>0.) {
+      float cover=source.z>0. ? smoothstep(source.z+.06,source.z+.36,distance(foot,source.xy))
+                               : smoothstep(.58,.88,distance(foot,selection.xy));
       if(destination.z>0.)cover*=smoothstep(.34,.62,distance(foot,destination.xy));
       wPos.y=mix(instanceMatrix[3].y,wPos.y,cover);
     }
@@ -219,11 +223,16 @@ const propVertex = `
   localY=position.y;
 `;
 const propVaryings = `
-  uniform vec3 selection, destination;
+  uniform vec3 selection, destination, source;
   varying vec2 vTex;
   varying vec3 tint;
-  varying float localY;
+  varying float localY, marked;
   uniform sampler2D foliage, rock;
+  vec3 highlight(vec3 c,vec3 n) {
+    if(marked<.5) return c;
+    float edge=1.-abs(dot(n,normalize(cameraPosition-wPos)));
+    return mix(c,vec3(1.,.79,.25),.1+.52*edge*edge);
+  }
 `;
 
 function plantMaterial(uniforms: SharedUniforms, texture: T.Texture, kind: Plant) {
@@ -248,7 +257,7 @@ function plantMaterial(uniforms: SharedUniforms, texture: T.Texture, kind: Plant
     float sun=sunlight();
     vec3 c=light(color,n,sun)*ao*shade;
     if(!bark)c+=color*(.064+.084*sun);
-    gl_FragColor=vec4(atmosphere(c),alpha);
+    gl_FragColor=vec4(atmosphere(highlight(c,n)),alpha);
   `,
     propVaryings
   );
@@ -270,10 +279,32 @@ function stoneMaterial(uniforms: SharedUniforms) {
     vec3 color=mix(stone,vec3(stone.g),.61)*tint;
     color*=.65+.35*smoothstep(-.07,.42,wPos.y);
     color*=.77+.23*smoothstep(0.,.39,localY);
-    gl_FragColor=vec4(atmosphere(light(color,N,sunlight())),1.);
+    gl_FragColor=vec4(atmosphere(highlight(light(color,N,sunlight()),N)),1.);
   `,
     propVaryings
   );
+}
+
+function resourceMaterial(uniforms: SharedUniforms, mineral: boolean) {
+  const material = landscapeMaterial(
+    uniforms,
+    propVertex + 'paint=color.rgb;',
+    `
+      vec3 n=normalize(cross(dFdx(wPos),dFdy(wPos)));
+      vec3 base=sRGBTransferOETF(vec4(paint,1.)).rgb*tint;
+      #ifdef MINERAL
+        vec3 chips=texture2D(rock,(wPos.xz+wPos.y*vec2(.73,-.84))*.43).rgb;
+        base*=.69+.75*chips.g;
+      #endif
+      vec3 c=(light(base,n,sunlight())+.18*base)*mix(.65,1.,smoothstep(.0,.48,localY));
+      gl_FragColor=vec4(atmosphere(highlight(c,n)),1.);
+    `,
+    propVaryings + 'varying vec3 paint;'
+  );
+  material.vertexColors = true;
+  material.side = T.DoubleSide;
+  if (mineral) material.defines.MINERAL = 1;
+  return material;
 }
 
 export class Foliage {
@@ -288,21 +319,27 @@ export class Foliage {
   private oldX?: number;
   private oldZ?: number;
 
-  constructor(root: T.Group, env: Environment, uniforms: SharedUniforms, at: HeightSampler) {
+  constructor(root: T.Group, env: Environment, uniforms: SharedUniforms, at: HeightSampler, scenery: T.Object3D) {
     this.at = at;
     this.start = env.start;
     this.span = TILE * env.step;
     const { batches, resources, span } = this;
+    const bush = resourceMaterial(uniforms, false);
+    const mineral = resourceMaterial(uniforms, true);
+    resources.push(bush, mineral);
     for (const kind of PROP_KINDS) {
-      const stone = kind === 'rock';
       let material: T.ShaderMaterial;
       let geometries: T.BufferGeometry[];
       let depth: T.MeshDepthMaterial | undefined;
-      if (stone) {
+      let mask: ImageData | undefined;
+      if (kind === 'rock') {
         material = stoneMaterial(uniforms);
         geometries = [rockGeometry(0), rockGeometry(1)];
-      } else {
+        resources.push(material, ...geometries);
+      } else if (isTree(kind)) {
         const texture = foliageTexture(kind);
+        const canvas = texture.image as OffscreenCanvas;
+        mask = getContext2D(canvas).getImageData(0, 0, canvas.width, canvas.height);
         material = plantMaterial(uniforms, texture, kind);
         geometries = [0, 1, 2].map((lod) => plantGeometry(kind, lod));
         depth = new T.MeshDepthMaterial({
@@ -311,9 +348,17 @@ export class Foliage {
           alphaTest: 0.34,
           side: T.DoubleSide,
         });
-        resources.push(texture, depth);
+        resources.push(material, ...geometries, texture, depth);
+      } else {
+        // Геометрия GLB принадлежит RendererManager и используется на следующих картах.
+        material = kind === 'berry' ? bush : mineral;
+        geometries = ['', 'Low'].map((suffix) => {
+          const name = sceneryModels[kind] + suffix;
+          const model = scenery.getObjectByName(name);
+          if (!(model instanceof T.Mesh)) throw new Error('Не найдена модель ' + name);
+          return model.geometry;
+        });
       }
-      resources.push(material, ...geometries);
       for (const patch of env.patches) {
         const items = patch[kind];
         if (!items.length) continue;
@@ -335,7 +380,7 @@ export class Foliage {
         if (depth) mesh.customDepthMaterial = depth;
         mesh.computeBoundingSphere();
         root.add(mesh);
-        batches.push({ mesh, geometries, x: patch.x + span / 2, z: patch.z + span / 2, stone });
+        batches.push({ mesh, geometries, x: patch.x + span / 2, z: patch.z + span / 2, kind, patch, mask });
       }
     }
 
@@ -356,7 +401,7 @@ export class Foliage {
   private place(
     mesh: T.InstancedMesh,
     i: number,
-    kind: Plant | 'rock',
+    kind: PropKind | 'grass',
     x: number,
     y: number,
     z: number,
@@ -375,6 +420,7 @@ export class Foliage {
     }
     transform.updateMatrix();
     mesh.setMatrixAt(i, transform.matrix);
+    color.setScalar(0.89 + t * 0.21);
     if (kind === 'rock') color.setRGB(0.86 + t * 0.46, 0.9 + t * 0.46, 0.938 + t * 0.47);
     if (kind === 'pine') color.setRGB(0.112 + t * 0.136, 0.215 + t * 0.12, 0.167 + t * 0.06);
     if (kind === 'birch') color.setRGB(0.186 + t * 0.192, 0.286 + t * 0.142, 0.135 + t * 0.051);
@@ -425,14 +471,20 @@ export class Foliage {
     if (grass.instanceColor) grass.instanceColor.needsUpdate = true;
   }
 
+  public pick(caster: T.Raycaster, limit: number) {
+    return pickProp(caster, this.batches, limit);
+  }
+
   public update(camera: T.Camera, focus: T.Vector3, distance: number, air: number): void {
     const { batches, span } = this;
     this.groundCover(focus, distance);
-    for (const { mesh, geometries, x, z, stone } of batches) {
+    for (const { mesh, geometries, x, z, kind } of batches) {
+      const tree = isTree(kind);
       const d = Math.hypot(x - camera.position.x, z - camera.position.z, camera.position.y) - span * 0.72;
-      mesh.visible = (d - distance * 0.64) * air < 693 && (!stone || d < 298);
+      mesh.visible = (d - distance * 0.64) * air < 693 && (tree || d < 298);
       if (!mesh.visible) continue;
-      const lod = d < 151 ? 0 : d < 524 || stone ? 1 : 2;
+      const detailRange = tree || kind === 'rock' ? 151 : 65;
+      const lod = d < detailRange ? 0 : tree && d >= 524 ? 2 : 1;
       mesh.geometry = geometries[lod];
       mesh.castShadow = lod < 2;
     }
