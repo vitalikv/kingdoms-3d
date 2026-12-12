@@ -120,10 +120,10 @@ h1 {
 @media(max-width:980px) {
   #menu {left:5vw;width:320px}
   #hint {display:none}
-  #order {top:var(--edge);bottom:auto}
+  #order {position:relative;width:fit-content;left:auto;bottom:auto;margin:8px auto;transform:none}
 }
 @media(max-width:600px) {
-  #order {top:calc(var(--edge) + 52px);font-size:13px}
+  #order {font-size:13px}
 }
 @media(max-width:760px) and (min-height:541px) {
   #busy.updating {top:74px}
@@ -156,5 +156,8 @@ h1 {
   #menu {width:64vw}
   h1 {display:none}
   #overview span {display:none}
+}
+@media(max-height:380px) and (min-width:410px) and (max-width:539px) {
+  #order {position:absolute;right:var(--edge);bottom:calc(var(--edge) + 44px);margin:0}
 }
 @media(prefers-reduced-motion:reduce) { * {transition:none!important} }

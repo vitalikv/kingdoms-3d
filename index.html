@@ -60,7 +60,11 @@
     <button class="tool" id="overview"><svg><use href="#map"/></svg><span>Вся карта</span></button>
     <button class="tool" id="full" aria-label="На весь экран" title="На весь экран"><svg><use href="#expand"/></svg></button>
     <section id="hud" hidden aria-label="Управление картой">
-      <button class="tool" id="back" title="Вернуться в меню · Esc"><svg><use href="#lines"/></svg>Меню</button>
+      <button class="tool" id="back" title="Вернуться в меню · Esc" aria-label="Меню"><svg><use href="#lines"/></svg><span>Меню</span></button>
+      <section id="settlement" aria-label="Поселение">
+        <div id="resources" role="group" aria-label="Запасы ресурсов"></div>
+        <div id="population"></div>
+      </section>
       <div id="compass">
         <canvas id="mini" width="380" height="380" aria-label="Мини-карта. Нажмите для перемещения камеры"></canvas>
         <div id="map-name"></div>

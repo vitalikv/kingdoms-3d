@@ -1,7 +1,9 @@
 import { ContextSingleton } from '@/core/ContextSingleton';
 import { TYPES, SIZES, type MapSettings } from '@/core/MapSettings';
+import { ResourceManager } from '@/core/ResourceManager';
 import { WorkerManager } from '@/threeApp/worker/WorkerManager';
 import type { OrderState, WorkerToMainMsg } from '@/threeApp/worker/WorkerTypes';
+import { bindResourceBar } from './ResourceBar';
 
 const sizes = ['Малая', 'Средняя', 'Большая'];
 const orderText: Record<OrderState, string> = {
@@ -39,6 +41,7 @@ export class UiMain extends ContextSingleton {
       });
       this.bindControls();
       this.bindFullscreen();
+      bindResourceBar(element('#settlement'));
       this.generate();
     } catch (error) {
       this.showError(error);
@@ -49,6 +52,7 @@ export class UiMain extends ContextSingleton {
     switch (msg.type) {
       case 'ready':
         if (msg.id !== this.requestId) return;
+        ResourceManager.inst().reset();
         this.play.disabled = false;
         this.busy.hidden = true;
         if (this.openWhenReady) this.changeMode(true);

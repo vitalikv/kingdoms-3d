@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+  <defs>
+    <linearGradient id="wicker">
+      <stop stop-color="#ae5a22"/><stop offset=".27" stop-color="#ffc86a"/>
+      <stop offset=".68" stop-color="#d88735"/><stop offset="1" stop-color="#7a391c"/>
+    </linearGradient>
+    <radialGradient id="apple" cx=".3" cy=".2" r=".8">
+      <stop stop-color="#ffab61"/><stop offset=".45" stop-color="#fb4932"/><stop offset="1" stop-color="#a91618"/>
+    </radialGradient>
+    <linearGradient id="bark" x2=".6" y2="1">
+      <stop stop-color="#f8b96d"/><stop offset=".34" stop-color="#af5c2c"/>
+      <stop offset=".76" stop-color="#64351f"/><stop offset="1" stop-color="#3b241b"/>
+    </linearGradient>
+    <g id="timber">
+      <path d="M-7-9 13-23Q22-28 29-19T27-4L7 10Z" fill="url(#bark)" stroke="#422417" stroke-width="2"/>
+      <path d="m-5-9 20-13 6-1-20 12m6 3 12-9 5-1-12 9" fill="#feb365"/>
+      <path d="m8 3 12-10 5-1-16 12m-5-11 13-10-6 7" fill="#64341b"/>
+      <ellipse rx="11" ry="12" fill="#693b20" stroke="#432718" stroke-width="1.5"/>
+      <ellipse rx="9" ry="10" fill="#ffd28a"/>
+      <ellipse rx="6" ry="7" stroke="#be7334" stroke-width="2" fill="#ebaa55"/>
+      <path d="M0-3q4 1 1 5t-3-3M4 5l4 4" stroke="#9e552d" stroke-width="1.8" fill="none"/>
+      <path d="M-8 1q-1-9 7-10" fill="none" stroke="#fff1ba" stroke-width="2"/>
+    </g>
+    <linearGradient id="coin-edge">
+      <stop stop-color="#e59313"/><stop offset=".18" stop-color="#ffda50"/><stop offset=".3" stop-color="#fff5a2"/>
+      <stop offset=".46" stop-color="#ffc631"/><stop offset=".75" stop-color="#bc6007"/><stop offset="1" stop-color="#ed9413"/>
+    </linearGradient>
+    <linearGradient id="coin-face" x2=".5" y2="1">
+      <stop stop-color="#fff8b6"/><stop offset=".45" stop-color="#ffdf4c"/><stop offset="1" stop-color="#ee9615"/>
+    </linearGradient>
+    <g id="coin">
+      <path d="M-17 0a17 6 0 0 1 34 0v5a17 6 0 0 1-34 0Z" fill="url(#coin-edge)" stroke="#8c4a0b" stroke-width="1.6"/>
+      <ellipse rx="17" ry="6" fill="url(#coin-face)" stroke="#ffed88" stroke-width="1.4"/>
+      <ellipse rx="12" ry="3.5" fill="#fcb421" stroke="#d88507"/>
+    </g>
+  </defs>
+  <symbol id="res-food" viewBox="0 0 64 64">
+    <path d="M9 34C9 0 47-3 50 32" stroke="#85421d" stroke-width="6"/>
+    <path d="M8 32C10-1 48-3 50 30" stroke="#f6bf66" stroke-width="3"/>
+    <path d="M6 30C4 21 3 18 2 14q12 0 16 15" fill="#86bc3e" stroke="#34471b" stroke-width="1.5"/>
+    <path d="m39 35 17-28M45 32l14-13" stroke="#ecad3a" stroke-width="3"/>
+    <path d="M51 12q-1-7 7-10 1 8-7 10m-3 6q-6-4-3-13 6 5 3 13m1 0q4-8 13-7-3 7-13 7m-5 7q-6-4-4-12 6 4 4 12m1 1q4-7 14-7-3 7-14 7" fill="#ffd950"/>
+    <path d="M26 26c0-15 21-16 23-3s-8 18-17 13" fill="#f9ae27" stroke="#772f18" stroke-width="2"/>
+    <path d="M33 18q3-10 12-9-1 8-12 9" fill="#84c544"/>
+    <path d="M13 34C3 23 14 13 22 17c12-6 20 9 9 18" fill="url(#apple)" stroke="#691a0c" stroke-width="1.7"/>
+    <path d="M22 18q-10 0-11-8 10-1 11 8" fill="#ade34c"/>
+    <path d="m22 18 3-6" stroke="#61341b" stroke-width="2.6"/>
+    <path d="m14 24 3-3" stroke="#ffd99e" stroke-width="3"/>
+    <path d="M5 31h54l-7 22Q32 65 12 53Z" fill="url(#wicker)" stroke="#512e17" stroke-width="2.5"/>
+    <path d="M9 39q23 10 46 0M11 46q21 10 42 0M15 35l5 20m11-18 1 20m15-22-4 20" fill="none" stroke="#80411c" stroke-width="3"/>
+    <path d="M9 36q23 9 46 0M12 43q20 9 40 0M15 50q17 8 34 0" fill="none" stroke="url(#wicker)" stroke-width="3.5"/>
+    <path d="M5 31q27 8 54 0" stroke="#693516" stroke-width="8"/>
+    <path d="M5 30q27 8 54 0" stroke="#f5ad47" stroke-width="5"/>
+    <path d="M5 29q20 5 32 4" stroke="#ffe392" stroke-width="2.6"/>
+  </symbol>
+  <symbol id="res-wood" viewBox="0 0 64 64">
+    <use href="#timber" x="14" y="44"/>
+    <use href="#timber" x="31" y="49"/>
+    <use href="#timber" x="22" y="29"/>
+  </symbol>
+  <symbol id="res-stone" viewBox="0 0 64 64">
+    <path d="M6 38 14 17 26 8 42 9 54 20 59 41 36 53 12 49Z" fill="#838893" stroke="#313744" stroke-width="2"/>
+    <path d="M14 17 26 8 42 9 33 21 21 24Z" fill="#f5f0d7"/>
+    <path d="M6 38 14 17 21 24 18 37Z" fill="#b5bdc0"/>
+    <path d="M21 24 34 19 39 32 28 44 17 39Z" fill="#a2aab0"/>
+    <path d="M33 21 42 9 54 20 39 32Z" fill="#c6ced0"/>
+    <path d="M39 32 54 20 59 41 35 47Z" fill="#596273"/>
+    <path d="m14 17 7 4 11-2 10-10-8 13-13 3" fill="#fffce9"/>
+    <path d="M2 50 7 38 18 31 30 35 37 47 29 57 11 56Z" fill="#717a86" stroke="#3b4148" stroke-width="2"/>
+    <path d="M7 38 18 31 30 35 22 43 12 43Z" fill="#e1e2d9"/>
+    <path d="M12 43 22 43 29 56 11 55Z" fill="#a1acb4"/>
+    <path d="M22 43 30 35 37 47 29 56Z" fill="#606976"/>
+    <path d="m2 50 5-12 5 5-1 12Z" fill="#bec5c6"/>
+    <path d="M30 50 34 39 46 32 57 36 62 49 53 56 39 58Z" fill="#777f8b" stroke="#363c48" stroke-width="2"/>
+    <path d="m34 39 12-7 11 4-9 8-10 1Z" fill="#d0d5d3"/>
+    <path d="m30 50 4-11 5 5 1 13Z" fill="#aebac0"/>
+    <path d="m48 44 9-8 5 13-8 6Z" fill="#555e70"/>
+    <path d="m36 38 10-6 9 4-9-1Z" fill="#fff9dd"/>
+  </symbol>
+  <symbol id="res-clay" viewBox="0 0 64 64">
+    <path d="m5 36 14-9 29 2 10 9-2 12-22 10-26-6-5-6Z" fill="#994329" stroke="#57291d" stroke-width="2"/>
+    <path d="m5 36 14-9 29 2 10 9-24 10-24-5Z" fill="#f09560"/>
+    <path d="m5 36 6 6 23 5-1 12-24-6-6-5Z" fill="#d26236"/>
+    <path d="m34 51 24-13-3 7-21 10-15-6Zm-28-6 14 6-12-2Z" fill="#82351f"/>
+    <path d="m7 39 22 8 14-3-9 5-22-5Z" fill="#ffb881"/>
+    <path d="M11 19 25 10 39 7 53 13 56 25 49 33 27 42 9 34 7 28Z" fill="#b34b2c" stroke="#6b301f" stroke-width="2"/>
+    <path d="m11 19 14-9 14-3 14 6-13 8-12 6Z" fill="#ffae70"/>
+    <path d="m11 19 17 8-1 15-18-8-2-6Z" fill="#ef7541"/>
+    <path d="m12 18 14 5 21-9-6 6-13 8-16-6Z" fill="#ffcc93"/>
+    <path d="m28 27 13-6 12-8-1 5-16 10-7 3Zm-1 11 17-8 11-9 1 5-16 10-13 6-11-6Z" fill="#84321f"/>
+    <path d="m19 16 8-5 12-4 6 3-16 2-7 5Z" fill="#ffdf9a"/>
+    <path d="m8 28 14 6-6-5-6-2m22-10 7-4-1 3Z" fill="#cc542e"/>
+    <path d="m43 52 5-9 9-2 5 6-1 8-12 3Z" fill="#b64627" stroke="#6d2c19" stroke-width="2"/>
+    <path d="m43 52 5-9 9-2 5 6-11 3Z" fill="#ffae65"/>
+    <path d="m43 52 8-2-2 8Z" fill="#f97539"/>
+  </symbol>
+  <symbol id="res-ironOre" viewBox="0 0 64 64">
+    <path d="m3 43 4-17 11-4 3-9 12-8 9 2 4 11 8 3 7 16-3 13-13 8-16-3-10 3-14-6Z" fill="#414252" stroke="#1b202e" stroke-width="2.5"/>
+    <path d="m7 26 11-4 8 10-10 3-13 8Z" fill="#818597"/>
+    <path d="m3 43 12-5 4 20-14-6Z" fill="#535767"/>
+    <path d="m18 22 3-9 12-8 9 2-12 12-1 14Z" fill="#718192"/>
+    <path d="m28 29 2-10L42 7l4 11-10 6-1 12Z" fill="#282d3e"/>
+    <path d="m21 14 12-9 9 2-9 3-5 7Z" fill="#d2e8f3"/>
+    <path d="m30 19 3-9 9-3-5 8Z" fill="#9cadc9"/>
+    <path d="m10 33 12-3-4-8 9 7 11 3 9-13 7 2-10 7-5 16-7-8-7-2-5 10 1 11-6-10 1-10Z" fill="#c15f32"/>
+    <path d="m23 32 6-1 9 2-4 7-8-6-7 6Zm16 1 8-13 3 2-7 4Z" fill="#ffa35c"/>
+    <path d="m38 46 8-16 8-9 7 16-14 3-3 17Z" fill="#5b6379"/>
+    <path d="m44 57 3-17 14-3-3 13Z" fill="#242a3b"/>
+    <path d="m44 36 2-6 8-9 1 10-6 6Z" fill="#a2b7c8"/>
+    <path d="m27 36 9 5-2 9-14 5-1-11Z" fill="#6f859e"/>
+    <path d="m19 44 8-8 9 5-8 3-8 8Z" fill="#e5f1f8"/>
+    <path d="m28 44 8-3-2 9-5 5-9 1Z" fill="#364257"/>
+    <path d="m5 43 10-6-5 8-5 2Zm16-27 3-1-1 8-4-1Zm23 20 2-6 8-9-5 10Z" fill="#f1f7fa"/>
+    <path d="m42 45 9-6 7 4-3 10-9 3Z" fill="#93442b"/>
+    <path d="m42 45 9-6 7 4-11 5Z" fill="#ed9551"/>
+  </symbol>
+  <symbol id="res-gold" viewBox="0 0 64 64">
+    <use href="#coin" x="35" y="41"/>
+    <use href="#coin" x="36" y="34"/>
+    <use href="#coin" x="39" y="27"/>
+    <use href="#coin" x="20" y="45"/>
+    <use href="#coin" x="21" y="37"/>
+    <use href="#coin" x="20" y="29"/>
+    <use href="#coin" x="22" y="21"/>
+    <use href="#coin" x="21" y="13"/>
+    <g transform="translate(46 43) rotate(19)">
+      <ellipse cx="-2" cy="1" rx="15" ry="17" fill="#d2810b" stroke="#864507" stroke-width="2"/>
+      <ellipse rx="14" ry="16" fill="url(#coin-face)" stroke="#ffed79" stroke-width="2"/>
+      <ellipse rx="11" ry="13" fill="#ffc028" stroke="#e59319" stroke-width="1.8"/>
+      <path d="m-8-5 5 4 3-7 3 7 5-4-3 9H-5Zm3 11H5" fill="#a4510a" stroke="#a4510a" stroke-width="1.6"/>
+      <path d="m-10 1q-1-10 8-13" stroke="#fff59a" stroke-width="2"/>
+    </g>
+    <path d="m47 2 2 8 7 2-7 2-2 8-2-8-7-2 7-2Z" fill="#fff3ac"/>
+  </symbol>
+  <symbol id="res-population" viewBox="0 0 64 64">
+    <path d="M37 33c3-2 4-4 4-7-4-4-4-15 4-15s10 10 5 16q0 4 4 6 8 2 9 15H45Z" fill="#c69554"/>
+    <path d="M2 54q1-15 16-19l7-1 7 1q15 4 16 19Z" fill="#ffdb92" stroke="#18211e" stroke-width="4"/>
+    <path d="M15 38q10 6 20 0L25 53Z" fill="#bc803e"/>
+    <path d="m18 33 7-6 7 6 3 4-10 5-10-5Z" fill="#e5a84e"/>
+    <path d="M14 19C14 3 36 3 36 19c0 11-6 17-11 17s-11-6-11-17" fill="#ffe5aa"/>
+    <path d="M28 8q5 14-5 28 12 1 13-17-1-9-8-11" fill="#eaba70"/>
+  </symbol>
+</svg>
