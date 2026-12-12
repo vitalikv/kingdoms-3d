@@ -1,0 +1,55 @@
+import type { MapSettings } from '@/core/MapSettings';
+
+export interface Viewport {
+  width: number;
+  height: number;
+  pixelRatio: number;
+  menuRight: number;
+}
+
+export interface AssetUrls {
+  models: string;
+  grass: string;
+  scree: string;
+  cliff: string;
+  rock: string;
+}
+
+export interface PointerMessage {
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel';
+  pointerId: number;
+  pointerType: string;
+  button: number;
+  x: number;
+  y: number;
+}
+
+export type MainToWorkerMsg =
+  | {
+      type: 'init';
+      canvas: OffscreenCanvas;
+      mini: OffscreenCanvas;
+      assets: AssetUrls;
+      viewport: Viewport;
+      reducedMotion: boolean;
+    }
+  | { type: 'generate'; id: number; settings: MapSettings }
+  | { type: 'resize'; viewport: Viewport }
+  | { type: 'mode'; playing: boolean; viewport: Viewport }
+  | { type: 'motion'; reducedMotion: boolean }
+  | { type: 'overview'; enabled: boolean }
+  | { type: 'center' | 'north' | 'blur' }
+  | { type: 'zoom'; factor: number }
+  | { type: 'wheel'; deltaY: number }
+  | { type: 'locate'; x: number; y: number }
+  | { type: 'keydown' | 'keyup'; code: string }
+  | PointerMessage;
+
+export type OrderState = 'blocked' | 'walking' | 'idle';
+
+export type WorkerToMainMsg =
+  | { type: 'ready'; id: number }
+  | { type: 'menu' }
+  | { type: 'drag'; active: boolean }
+  | { type: 'order'; label: string | null; state: OrderState }
+  | { type: 'error'; message: string };

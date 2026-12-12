@@ -1,46 +1,68 @@
 import * as T from 'three';
-import {randomGenerator} from './terrain.js';
-import grassURL from './assets/sparse_grass_diff_1k.jpg';
-import screeURL from './assets/gray_rocks_diff_1k.jpg';
-import cliffURL from './assets/rocky_terrain_diff_1k.jpg';
-import rockURL from './assets/rock_3_diff_1k.jpg';
+import { randomGenerator } from '../terrain/Terrain';
+import type { Environment } from '../terrain/TerrainTypes';
+import type { AssetUrls } from '../worker/WorkerTypes';
 
-export const SUN=new T.Vector3(-1,.86,-.5).normalize();
+export const SUN = new T.Vector3(-1, 0.86, -0.5).normalize();
 
-export async function loadTextures() {
-  const loader=new T.TextureLoader();
-  const [grass,scree,cliff,rock]=await Promise.all(
-    [grassURL,screeURL,cliffURL,rockURL].map(url=>loader.loadAsync(url))
+export async function loadTextures(urls: AssetUrls) {
+  // У ImageBitmap ориентация задаётся при декодировании, до загрузки в WebGL.
+  const loader = new T.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none' });
+  const [grass, scree, cliff, rock] = await Promise.all(
+    [urls.grass, urls.scree, urls.cliff, urls.rock].map(async (url) => {
+      const texture = new T.Texture(await loader.loadAsync(url));
+      texture.needsUpdate = true;
+      return texture;
+    })
   );
-  const random=randomGenerator(631);
-  const bytes=Uint8Array.from({length:256*256*4},()=>random()*256);
-  const noise=new T.DataTexture(bytes,256,256);
-  noise.magFilter=T.LinearFilter;
-  noise.minFilter=T.LinearMipmapLinearFilter;
-  noise.generateMipmaps=true;
-  noise.needsUpdate=true;
-  for(const texture of [grass,scree,cliff,rock,noise]){
-    texture.wrapS=texture.wrapT=T.RepeatWrapping;
-    texture.anisotropy=4;
+  const random = randomGenerator(631);
+  const bytes = Uint8Array.from({ length: 256 * 256 * 4 }, () => random() * 256);
+  const noise = new T.DataTexture(bytes, 256, 256);
+  noise.magFilter = T.LinearFilter;
+  noise.minFilter = T.LinearMipmapLinearFilter;
+  noise.generateMipmaps = true;
+  noise.needsUpdate = true;
+  for (const texture of [grass, scree, cliff, rock, noise]) {
+    texture.wrapS = texture.wrapT = T.RepeatWrapping;
+    texture.anisotropy = 4;
   }
-  return {grass,scree,cliff,rock,noise};
+  return { grass, scree, cliff, rock, noise };
 }
 
-export function sharedUniforms(env,textures) {
-  const side=env.cells+1;
-  const heights=new T.DataTexture(env.values,side,side,T.RedFormat,T.FloatType);
-  const surface=new T.DataTexture(env.field,side,side);
-  surface.magFilter=surface.minFilter=T.LinearFilter;
-  heights.needsUpdate=surface.needsUpdate=true;
-  const fields={...textures,heights,surface,span:env.size,spacing:env.step,
-    selection:new T.Vector3(),destination:new T.Vector3(),
-    range:100,air:1,clock:0,sunDir:SUN};
-  return Object.fromEntries(Object.entries(fields).map(([k,value])=>[k,{value}]));
+export type Textures = Awaited<ReturnType<typeof loadTextures>>;
+export type SharedUniforms = ReturnType<typeof sharedUniforms>;
+
+export function sharedUniforms(env: Environment, textures: Textures, reflection: T.Texture) {
+  const side = env.cells + 1;
+  const heights = new T.DataTexture(env.values, side, side, T.RedFormat, T.FloatType);
+  const surface = new T.DataTexture(env.field, side, side);
+  surface.magFilter = surface.minFilter = T.LinearFilter;
+  heights.needsUpdate = surface.needsUpdate = true;
+  return {
+    grass: { value: textures.grass },
+    scree: { value: textures.scree },
+    cliff: { value: textures.cliff },
+    rock: { value: textures.rock },
+    noise: { value: textures.noise },
+    heights: { value: heights },
+    surface: { value: surface },
+    span: { value: env.size },
+    spacing: { value: env.step },
+    selection: { value: new T.Vector3() },
+    destination: { value: new T.Vector3() },
+    range: { value: 100 },
+    air: { value: 1 },
+    clock: { value: 0 },
+    sunDir: { value: SUN },
+    reflection: { value: reflection },
+    mirrorMatrix: { value: new T.Matrix4() },
+    mirrorAmount: { value: 0 },
+  };
 }
 
 // All outdoor materials share the same sunlight, distance haze and shadow map.
 // Colour calculations use display values throughout, including the reflection.
-const shared=`
+const shared = `
   uniform float range, air, clock, span, spacing;
   uniform sampler2D surface, noise;
   uniform vec3 sunDir;
@@ -48,11 +70,19 @@ const shared=`
   varying vec2 climate;
 `;
 
-export function landscapeMaterial(uniforms,vertex,fragment,extra='') {
+export function landscapeMaterial(
+  uniforms: Record<string, T.IUniform>,
+  vertex: string,
+  fragment: string,
+  extra = ''
+) {
   return new T.ShaderMaterial({
-    uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),...uniforms},
-    lights:true,
-    vertexShader:shared+extra+`
+    uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.lights), ...uniforms },
+    lights: true,
+    vertexShader:
+      shared +
+      extra +
+      `
       #include <common>
       #include <shadowmap_pars_vertex>
       void main() {
@@ -62,7 +92,10 @@ export function landscapeMaterial(uniforms,vertex,fragment,extra='') {
           vDirectionalShadowCoord[0]=directionalShadowMatrix[0]*vec4(wPos+wNormal*.05,1.);
         #endif
       }`,
-    fragmentShader:shared+extra+`
+    fragmentShader:
+      shared +
+      extra +
+      `
       #include <common>
       #include <packing>
       #include <lights_pars_begin>
@@ -94,19 +127,22 @@ export function landscapeMaterial(uniforms,vertex,fragment,extra='') {
       }
       void main() {
         ${fragment}
-      }`
+      }`,
   });
 }
 
-export function workerMaterial(uniforms) {
-  const material=landscapeMaterial(uniforms,`
+export function workerMaterial(uniforms: SharedUniforms) {
+  const material = landscapeMaterial(
+    uniforms,
+    `
     #include <begin_vertex>
     #include <skinbase_vertex>
     #include <skinning_vertex>
     wPos=(modelMatrix*vec4(transformed,1.)).xyz;
     wNormal=vec3(0.,1.,0.);
     paint=color.rgb;
-  `,`
+  `,
+    `
     // The Blender meshes store linear vertex paint and baked occlusion.
     // Reconstruct the flat face normal without splitting the vertices.
     vec3 n=normalize(cross(dFdx(wPos),dFdy(wPos)));
@@ -114,16 +150,18 @@ export function workerMaterial(uniforms) {
     float fill=.16+.18*max(0.,dot(n,normalize(cameraPosition-wPos)));
     vec3 c=light(base,n,sunlight())+base*fill;
     gl_FragColor=vec4(atmosphere(c),1.);
-  `, `
+  `,
+    `
     #include <skinning_pars_vertex>
     varying vec3 paint;
-  `);
-  material.vertexColors=true;
-  material.side=T.DoubleSide;
+  `
+  );
+  material.vertexColors = true;
+  material.side = T.DoubleSide;
   return material;
 }
 
-const gridVertex=`
+const gridVertex = `
   vec2 xz=instanceMatrix[3].xz+position.xz*spacing;
   ivec2 ij=ivec2((xz+span*.5)/spacing+.5);
   float h=texelFetch(heights,ij,0).r;
@@ -131,8 +169,11 @@ const gridVertex=`
   wPos=vec3(xz.x,h,xz.y);
 `;
 
-export function groundMaterial(uniforms) {
-  return landscapeMaterial(uniforms, gridVertex, `
+export function groundMaterial(uniforms: SharedUniforms) {
+  return landscapeMaterial(
+    uniforms,
+    gridVertex,
+    `
     if(cameraPosition.y<0. && wPos.y<0.) discard;
     vec2 p=wPos.xz;
     float h=wPos.y;
@@ -196,14 +237,19 @@ export function groundMaterial(uniforms) {
       }
     }
     gl_FragColor=vec4(atmosphere(c),1.);
-  `,`
+  `,
+    `
     uniform vec3 selection, destination;
     uniform sampler2D heights, grass, cliff, rock, scree;
-  `);
+  `
+  );
 }
 
-export function waterMaterial(uniforms) {
-  const water=landscapeMaterial(uniforms,gridVertex+`
+export function waterMaterial(uniforms: SharedUniforms) {
+  const water = landscapeMaterial(
+    uniforms,
+    gridVertex +
+      `
     bed=-h;
     wPos.y=0.;
     wNormal=vec3(0.,1.,0.);
@@ -211,7 +257,8 @@ export function waterMaterial(uniforms) {
     if(abs(xz.x)>=span*.5) wPos.x*=12.;
     if(abs(xz.y)>=span*.5) wPos.z*=12.;
     mirrorCoord=mirrorMatrix*vec4(wPos,1.);
-  `,`
+  `,
+    `
     vec2 p=wPos.xz;
     float t=clock;
     float rim=max(abs(p.x),abs(p.y))-span*.5;
@@ -243,28 +290,30 @@ export function waterMaterial(uniforms) {
     float edge=1.-smoothstep(.0,.21,d+.14*wave.y);
     c+=edge*vec3(.28,.26,.185);
     gl_FragColor=vec4(atmosphere(c),.42+.58*smoothstep(0.,1.32,d));
-  `,`
+  `,
+    `
     uniform sampler2D heights, reflection;
     uniform mat4 mirrorMatrix;
     uniform float mirrorAmount;
     varying float bed;
     varying vec4 mirrorCoord;
-  `);
-  water.transparent=true;
-  water.depthWrite=false;
+  `
+  );
+  water.transparent = true;
+  water.depthWrite = false;
   return water;
 }
 
-export function makeSky(noise) {
-  const material=new T.ShaderMaterial({
-    uniforms:{noise:{value:noise},sunDir:{value:SUN}},
-    vertexShader:`
+export function makeSky(noise: T.Texture) {
+  const material = new T.ShaderMaterial({
+    uniforms: { noise: { value: noise }, sunDir: { value: SUN } },
+    vertexShader: `
       varying vec3 dir;
       void main(){
         dir=position;
         gl_Position=(projectionMatrix*viewMatrix*vec4(position+cameraPosition,1.)).xyww;
       }`,
-    fragmentShader:`
+    fragmentShader: `
       varying vec3 dir;
       uniform sampler2D noise;
       uniform vec3 sunDir;
@@ -280,10 +329,11 @@ export function makeSky(noise) {
         color+=.26*pow(max(0.,dot(ray,sunDir)),12.);
         gl_FragColor=vec4(color,1.);
       }`,
-    depthWrite:false,side:T.BackSide
+    depthWrite: false,
+    side: T.BackSide,
   });
-  const sky=new T.Mesh(new T.SphereGeometry(20,24,16),material);
-  sky.frustumCulled=false;
-  sky.renderOrder=-1;
+  const sky = new T.Mesh(new T.SphereGeometry(20, 24, 16), material);
+  sky.frustumCulled = false;
+  sky.renderOrder = -1;
   return sky;
 }

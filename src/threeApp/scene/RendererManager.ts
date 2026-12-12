@@ -1,0 +1,120 @@
+import * as T from 'three';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { ContextSingleton } from '@/core/ContextSingleton';
+import type { Environment } from '../terrain/TerrainTypes';
+import type { AssetUrls, Viewport } from '../worker/WorkerTypes';
+import { CameraManager } from './CameraManager';
+import { Landscape } from './Landscape';
+import { loadTextures, makeSky, SUN, type Textures } from './Materials';
+import { Minimap } from './Minimap';
+
+export class RendererManager extends ContextSingleton {
+  private readonly scene = new T.Scene();
+  private readonly sun = new T.DirectionalLight();
+  private renderer!: T.WebGLRenderer;
+  private minimap!: Minimap;
+  private textures!: Textures;
+  private models!: GLTF;
+  private shadowKey = '';
+  private landscape?: Landscape;
+
+  public init(canvas: OffscreenCanvas, mini: OffscreenCanvas, viewport: Viewport): void {
+    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = T.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.normalBias = 0.036;
+    this.sun.shadow.radius = 2;
+    this.scene.background = new T.Color('#c1d9dd');
+    this.scene.add(this.sun, this.sun.target);
+    this.minimap = new Minimap(mini);
+    this.resize(viewport);
+  }
+
+  public async loadAssets(assets: AssetUrls): Promise<void> {
+    [this.textures, this.models] = await Promise.all([
+      loadTextures(assets),
+      new GLTFLoader().loadAsync(assets.models),
+    ]);
+    this.scene.add(makeSky(this.textures.noise));
+  }
+
+  public setMap(env: Environment, type: number): Landscape {
+    const world = new Landscape(env, this.textures, this.models);
+    this.landscape?.dispose();
+    this.landscape = world;
+    this.scene.add(world.root);
+    this.shadowKey = '';
+    this.minimap.setMap(env);
+    CameraManager.inst().setMap(world, type);
+    return world;
+  }
+
+  public resize(viewport: Viewport): void {
+    const { width, height, pixelRatio } = viewport;
+    this.renderer.setDrawingBufferSize(width, height, Math.min(1.6, pixelRatio));
+    CameraManager.inst().setViewport(viewport);
+  }
+
+  /** Перед скрытием индикатора загрузки ждём первый кадр без блокировки воркера. */
+  public whenFrameReady(ready: () => void): void {
+    const gl = this.renderer.getContext();
+    if (!('fenceSync' in gl)) return ready();
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return ready();
+    gl.flush();
+    const check = () => {
+      if (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) {
+        requestAnimationFrame(check);
+        return;
+      }
+      gl.deleteSync(sync);
+      ready();
+    };
+    requestAnimationFrame(check);
+  }
+
+  private updateLight(focus: T.Vector3, distance: number): void {
+    const scale = T.MathUtils.clamp(Math.round((distance * 0.85) / 8) * 8, 36, 258);
+    const x = Math.round(focus.x / 16) * 16,
+      z = Math.round(focus.z / 16) * 16;
+    const key = [x, z, scale].join('/');
+    if (this.shadowKey === key) return;
+    this.shadowKey = key;
+    const { sun } = this;
+    sun.target.position.set(x, focus.y, z);
+    sun.position.copy(sun.target.position).addScaledVector(SUN, 400);
+    Object.assign(sun.shadow.camera, {
+      left: -scale,
+      right: scale,
+      bottom: -scale,
+      top: scale,
+      near: 0.5,
+      far: 800,
+    });
+    sun.shadow.bias = -0.00032 * Math.min(1, (scale / 100) ** 2);
+    sun.shadow.camera.updateProjectionMatrix();
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  public render(time: number, dirty: boolean, walking: boolean): void {
+    const { renderer, scene, landscape } = this;
+    if (!landscape) return;
+    const view = CameraManager.inst();
+    const { camera, focus, distance } = view;
+
+    if (walking) renderer.shadowMap.needsUpdate = true;
+    if (dirty) {
+      view.update();
+      this.updateLight(focus, distance);
+      landscape.update(renderer, scene, camera, focus, distance);
+    } else if (walking) {
+      landscape.reflect(renderer, scene);
+    }
+    if (view.playing && (dirty || walking)) this.minimap.draw(landscape, camera, focus);
+    landscape.animate(time);
+    renderer.render(scene, camera);
+  }
+}

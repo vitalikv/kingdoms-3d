@@ -1,0 +1,168 @@
+import * as T from 'three';
+import { ContextSingleton } from '../../core/ContextSingleton.ts';
+import { clearPitch, smooth } from '../terrain/Terrain.ts';
+import type { Environment, HeightSampler } from '../terrain/TerrainTypes.ts';
+import { partyRadius } from '../units/Roster.ts';
+import type { Viewport } from '../worker/WorkerTypes';
+
+interface CameraTerrain {
+  env: Pick<Environment, 'size' | 'start' | 'startX'>;
+  at: HeightSampler;
+}
+
+const { clamp, lerp, degToRad } = T.MathUtils;
+
+export class CameraManager extends ContextSingleton {
+  public readonly camera = new T.PerspectiveCamera(44, 1, 0.3, 3200);
+  public readonly focus = new T.Vector3();
+  public distance = 36;
+  private inGame = false;
+  private overview = false;
+
+  private readonly caster = new T.Raycaster();
+  private readonly pointer = new T.Vector2();
+  private viewport!: Viewport;
+  private world!: CameraTerrain;
+  private pitch = 0.71;
+  private yaw = -0.48;
+  private mountain = false;
+
+  public get playing(): boolean {
+    return this.inGame;
+  }
+
+  private get mobile(): boolean {
+    return this.viewport.width <= 760 && this.viewport.height > 540;
+  }
+
+  public setMap(world: CameraTerrain, type: number): void {
+    this.world = world;
+    this.mountain = type === 2;
+    this.reset(this.overview);
+  }
+
+  public setViewport(viewport: Viewport, playing?: boolean): void {
+    this.viewport = viewport;
+    this.camera.aspect = viewport.width / viewport.height;
+    if (playing !== undefined) {
+      this.inGame = playing;
+      this.reset();
+    } else if (!this.playing || this.overview) {
+      this.reset(this.overview);
+    }
+  }
+
+  public reset(overview = false): void {
+    this.overview = overview;
+    if (!this.world) return;
+    const { focus, camera, world, playing, mountain, mobile } = this;
+    const { size, start, startX } = world.env;
+
+    if (overview) {
+      focus.set(0, 0, 0);
+      this.yaw = 0;
+      this.pitch = 1.54;
+      const frame = playing ? 1 : mobile ? 0.94 : 0.6;
+      this.distance = (size * 1.34) / Math.min(1, camera.aspect * frame);
+      if (!playing && mobile) this.distance = Math.max(this.distance, size * 2.88);
+      return;
+    }
+
+    const { x, z } = playing ? start : { x: startX, z: 0 };
+    focus.set(x, Math.max(0, world.at(x, z)) + (playing ? 0.92 : mountain ? 29 : 9), z);
+    this.yaw = start.yaw;
+    this.pitch = playing ? 0.43 : mobile ? 0.5 : 0.267;
+    // Оставляем запас по краям кадра для всего отряда на узких экранах.
+    const partyDistance = (partyRadius + 1) / (camera.aspect * Math.tan(degToRad(camera.fov / 2)));
+    this.distance = playing ? Math.max(7.5, partyDistance) : mountain ? 188 : mobile ? 157 : 129;
+    if (playing) return;
+
+    // Ищем вид на долину, если склон закрывает начальный ракурс.
+    let best = Infinity;
+    for (const delta of [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.4, -2.4, Math.PI]) {
+      const yaw = start.yaw + delta;
+      const score = clearPitch(world.at, focus, yaw, this.pitch, this.distance) + Math.abs(delta) * 0.065;
+      if (score < best) {
+        best = score;
+        this.yaw = yaw;
+      }
+      if (best <= this.pitch + 0.015) break;
+    }
+  }
+
+  public update(): void {
+    const { camera, focus, distance, world, pitch, yaw } = this;
+    const { width: w, height: h, menuRight } = this.viewport;
+    camera.clearViewOffset();
+    if (!this.playing) {
+      if (this.mobile) camera.setViewOffset(w, h, 0, h * (this.overview ? 0.239 : 0.197), w, h);
+      else {
+        const offset = clamp((menuRight * 0.475) / w, 0.16, 0.245);
+        camera.setViewOffset(w, h, -w * offset, h * 0.012, w, h);
+      }
+    }
+    const angle = clearPitch(
+      world.at,
+      focus,
+      yaw,
+      lerp(pitch, 1.53, smooth(260, world.env.size * 1.32, distance)),
+      distance
+    );
+    const flat = distance * Math.cos(angle);
+    const x = focus.x + Math.sin(yaw) * flat;
+    const z = focus.z + Math.cos(yaw) * flat;
+    const y = Math.max(focus.y + Math.sin(angle) * distance, world.at(x, z) + Math.min(4, distance * 0.36));
+    camera.position.set(x, y, z);
+    camera.lookAt(focus);
+    camera.near = Math.max(0.22, distance * 0.004);
+    camera.far = distance + world.env.size * 4;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  }
+
+  public rayAt(x: number, y: number): T.Raycaster {
+    this.pointer.set((x / this.viewport.width) * 2 - 1, 1 - (y / this.viewport.height) * 2);
+    this.caster.setFromCamera(this.pointer, this.camera);
+    return this.caster;
+  }
+
+  public zoom(factor: number): void {
+    this.overview = false;
+    this.distance = clamp(
+      this.distance * factor,
+      4.5,
+      (this.world.env.size * 1.38) / Math.min(1, this.camera.aspect)
+    );
+  }
+
+  public locate(x: number, y: number): void {
+    this.focus.x = (x - 0.5) * this.world.env.size;
+    this.focus.z = (y - 0.5) * this.world.env.size;
+    this.move(0, 0);
+  }
+
+  public pan(dx: number, dy: number): void {
+    const unit = (this.distance * 2 * Math.tan(degToRad(this.camera.fov / 2))) / this.viewport.height;
+    this.move(-dx * unit, (dy * unit) / Math.sin(this.pitch));
+  }
+
+  public move(sideways: number, forward: number): void {
+    const { yaw, focus, world } = this;
+    const c = Math.cos(yaw),
+      s = Math.sin(yaw),
+      limit = world.env.size * 0.49;
+    focus.x = clamp(focus.x + sideways * c - forward * s, -limit, limit);
+    focus.z = clamp(focus.z - sideways * s - forward * c, -limit, limit);
+    focus.y = Math.max(0.2, world.at(focus.x, focus.z)) + 0.95;
+  }
+
+  public north(): void {
+    this.yaw = 0;
+    this.pitch = 0.92;
+  }
+
+  public turn(yaw: number, pitch = 0): void {
+    this.yaw += yaw;
+    this.pitch = clamp(this.pitch + pitch, 0.23, 1.52);
+  }
+}

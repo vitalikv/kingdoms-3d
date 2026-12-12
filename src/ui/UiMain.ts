@@ -1,0 +1,179 @@
+import { ContextSingleton } from '@/core/ContextSingleton';
+import { TYPES, SIZES, type MapSettings } from '@/core/MapSettings';
+import { WorkerManager } from '@/threeApp/worker/WorkerManager';
+import type { OrderState, WorkerToMainMsg } from '@/threeApp/worker/WorkerTypes';
+
+const sizes = ['Малая', 'Средняя', 'Большая'];
+const orderText: Record<OrderState, string> = {
+  blocked: 'Сюда нельзя пройти',
+  walking: 'В пути',
+  idle: 'Укажите точку на земле',
+};
+
+function element<T extends Element = HTMLElement>(selector: string): T {
+  const node = document.querySelector<T>(selector);
+  if (!node) throw new Error('Не найден элемент ' + selector);
+  return node;
+}
+
+export class UiMain extends ContextSingleton {
+  private readonly stage = element('#stage');
+  private readonly canvas = element<HTMLCanvasElement>('#view');
+  private readonly menu = element('#menu');
+  private readonly play = element<HTMLButtonElement>('#play');
+  private readonly busy = element('#busy');
+  private readonly seed = element<HTMLInputElement>('#seed');
+  private readonly settings: MapSettings = { type: 0, size: SIZES[1], seed: Number(this.seed.value) };
+  private readonly worker = WorkerManager.inst();
+  private requestId = 0;
+  private openWhenReady = false;
+  private overview = false;
+
+  public init(): void {
+    try {
+      this.worker.init({
+        canvas: this.canvas,
+        mini: element<HTMLCanvasElement>('#mini'),
+        menu: this.menu,
+        onMessage: (msg) => this.handleMessage(msg),
+      });
+      this.bindControls();
+      this.bindFullscreen();
+      this.generate();
+    } catch (error) {
+      this.showError(error);
+    }
+  }
+
+  private handleMessage(msg: WorkerToMainMsg): void {
+    switch (msg.type) {
+      case 'ready':
+        if (msg.id !== this.requestId) return;
+        this.play.disabled = false;
+        this.busy.hidden = true;
+        if (this.openWhenReady) this.changeMode(true);
+        break;
+      case 'menu':
+        this.changeMode(false);
+        break;
+      case 'drag':
+        this.canvas.classList.toggle('hold', msg.active);
+        break;
+      case 'order': {
+        const order = element('#order');
+        this.stage.classList.toggle('selected', !!msg.label);
+        order.hidden = !msg.label;
+        order.textContent = msg.label ? msg.label + ' · ' + orderText[msg.state] : '';
+        break;
+      }
+      case 'error':
+        this.showError(msg.message);
+        break;
+    }
+  }
+
+  private showError(error: unknown): void {
+    console.error(error);
+    this.busy.hidden = false;
+    this.busy.classList.remove('updating');
+    this.busy.textContent =
+      'Не удалось создать карту. Проверьте поддержку WebGL 2 и OffscreenCanvas и обновите страницу.';
+  }
+
+  private generate(): void {
+    const { type, size } = this.settings;
+    element('#type').textContent = TYPES[type];
+    element('#size').textContent = sizes[SIZES.indexOf(size)] + ' · ' + size + ' × ' + size;
+    element('#map-name').textContent = TYPES[type];
+    this.openWhenReady = false;
+    this.busy.classList.toggle('updating', !this.play.disabled);
+    this.busy.hidden = false;
+    this.worker.send({ type: 'generate', id: ++this.requestId, settings: this.settings });
+  }
+
+  private applySeed(): void {
+    if (!this.seed.value.trim()) this.seed.value = String(this.settings.seed);
+    const next = Number(this.seed.value);
+    if (next === this.settings.seed) return;
+    this.settings.seed = next;
+    this.generate();
+  }
+
+  private changeMode(playing: boolean): void {
+    if (playing) this.applySeed();
+    if (!this.busy.hidden) {
+      this.openWhenReady = playing;
+      return;
+    }
+    this.openWhenReady = false;
+    this.stage.classList.toggle('playing', playing);
+    this.menu.hidden = playing;
+    element('#hud').hidden = !playing;
+    element('#overview').hidden = playing;
+    this.setOverview(false);
+    this.worker.setPlaying(playing);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  }
+
+  private setOverview(enabled: boolean): void {
+    this.overview = enabled;
+    element('#overview span').textContent = enabled ? 'К ландшафту' : 'Вся карта';
+    element('#overview use').setAttribute('href', enabled ? '#focus' : '#map');
+  }
+
+  private bindControls(): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const dir = Number(button.dataset.step);
+        const { type, size } = this.settings;
+        if (button.dataset.key === 'size') {
+          this.settings.size = SIZES[(SIZES.indexOf(size) + dir + SIZES.length) % SIZES.length];
+        } else {
+          this.settings.type = (type + dir + TYPES.length) % TYPES.length;
+        }
+        this.generate();
+      });
+    });
+    this.seed.addEventListener('input', () => {
+      this.seed.value = this.seed.value.replace(/\D/g, '').slice(0, 8);
+    });
+    this.seed.addEventListener('change', () => this.applySeed());
+    this.seed.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') this.seed.blur();
+    });
+    element('#generate').onclick = () => {
+      const code = (crypto.getRandomValues(new Uint32Array(1))[0] % 90000) + 10000;
+      this.seed.value = String(code === this.settings.seed ? code + 1 : code);
+      this.applySeed();
+    };
+    this.play.onclick = () => this.changeMode(true);
+    element('#back').onclick = () => this.changeMode(false);
+    element('#overview').onclick = () => {
+      this.setOverview(!this.overview);
+      this.worker.send({ type: 'overview', enabled: this.overview });
+    };
+    element('#center').onclick = () => this.worker.send({ type: 'center' });
+    element('#north').onclick = () => this.worker.send({ type: 'north' });
+    element('#in').onclick = () => this.worker.send({ type: 'zoom', factor: 0.8 });
+    element('#out').onclick = () => this.worker.send({ type: 'zoom', factor: 1.25 });
+  }
+
+  private bindFullscreen(): void {
+    const button = element('#full');
+    button.hidden = !document.fullscreenEnabled;
+    button.onclick = async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch {
+        button.hidden = true;
+      }
+    };
+    document.addEventListener('fullscreenchange', () => {
+      const full = !!document.fullscreenElement;
+      element('#full use').setAttribute('href', full ? '#fold' : '#expand');
+      button.title = full ? 'Выйти из полноэкранного режима' : 'На весь экран';
+      button.setAttribute('aria-label', button.title);
+    });
+  }
+}

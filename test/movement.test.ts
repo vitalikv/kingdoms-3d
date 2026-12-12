@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { sampler } from '../src/threeApp/terrain/Terrain.ts';
+import { terrainHit, walkableGrid, findPath } from '../src/threeApp/terrain/Navigation.ts';
+import { Party } from '../src/threeApp/units/Party.ts';
+import type { UnitName } from '../src/threeApp/units/Roster.ts';
+
+test('picking hits the first hillside, including the split inside a terrain cell', () => {
+  const grid = { size: 4, cells: 2, step: 2, values: [0, 0, 0, 0, 4, 0, 0, 0, 0] };
+  const at = sampler(grid);
+  const hit = terrainHit(new T.Ray(new T.Vector3(-3, 2, 0), new T.Vector3(1, 0, 0)), grid, at);
+  assert.deepEqual(hit, { x: -1, z: 0, distance: 2 });
+  const down = new T.Ray(new T.Vector3(0.5, 5, 0.25), new T.Vector3(0, -1, 0));
+  assert.equal(terrainHit(down, grid, at)?.distance, 5 - at(0.5, 0.25));
+  assert.equal(
+    terrainHit(down, grid, () => -1),
+    null
+  );
+  assert.equal(terrainHit(new T.Ray(down.origin, new T.Vector3(0, 1, 0)), grid, at), null);
+});
+
+const flat = (x: number, z: number) => (Math.max(Math.abs(x), Math.abs(z)) >= 8 ? -1 : 2);
+const empty = { pine: [], birch: [], rock: [] };
+test('routes go around obstacles, preserve the exact endpoint and reject disconnected land', () => {
+  const from = { x: -3, z: 0.25 },
+    to = { x: 3.27, z: 0.25 };
+  const map = { size: 16, free: walkableGrid(16, flat, []) };
+  assert.deepEqual(findPath(map, from, to), [to]);
+  const other = { x: 0, z: 0.25 };
+  const detour = findPath(map, from, to, [other]);
+  assert.ok(detour && detour.length > 1);
+  assert.deepEqual(detour.at(-1), to);
+  assert.equal(findPath(map, from, other, [other]), null);
+  assert.deepEqual(findPath(map, from, to), [to]);
+  for (const kind of Object.keys(empty)) {
+    map.free = walkableGrid(16, flat, [{ ...empty, [kind]: [0, 2, 0, 1, 0, 0] }]);
+    const path = findPath(map, from, to);
+    assert.ok(path && path.length > 1);
+    assert.equal(findPath(map, from, other), null);
+  }
+  map.free = walkableGrid(16, (x, z) => (x === 0 ? -1 : flat(x, z)), []);
+  assert.equal(findPath(map, from, to), null);
+  assert.equal(findPath(map, from, { x: 9, z: 0 }), null);
+});
+
+async function setupParty() {
+  const file = await readFile(new URL('../src/assets/workers.glb', import.meta.url));
+  const models = await new GLTFLoader().parseAsync(
+    file.buffer.slice(file.byteOffset, file.byteOffset + file.length),
+    ''
+  );
+  const at = (x: number, z: number) => flat(x, z) + x * 0.05;
+  const names: UnitName[] = ['Archer', 'Woodcutter', 'Farmer', 'Miner', 'Swordsman'];
+  const workers = names.map((name, i) => {
+    const x = (i - 2) * 2;
+    return { name, x, y: at(x, 0), z: 0 };
+  });
+  const env = { size: 16, step: 1, free: walkableGrid(16, at, []), start: { workers, yaw: 0 } };
+  const uniforms = { selection: { value: new T.Vector3() }, destination: { value: new T.Vector3() } };
+  const party = new Party(env, at, models, new T.MeshBasicMaterial({ side: T.DoubleSide }), uniforms);
+  const click = (x: number, z: number) => {
+    party.root.updateMatrixWorld(true);
+    return party.click(new T.Raycaster(new T.Vector3(x, 7, z), new T.Vector3(0, -1, 0)));
+  };
+  return { party, click, uniforms, at };
+}
+
+test('one selected worker can be redirected, walks on the terrain and returns to idle', async () => {
+  const { party, click, uniforms, at } = await setupParty();
+  const [, wood, farmer, miner] = party.units;
+  click(-2, 0);
+  assert.equal(party.selected, wood);
+  click(0, 0);
+  assert.equal(party.selected, farmer);
+  click(0, 3);
+  party.update(0.05);
+  assert.ok(farmer.weight > 0 && farmer.rig.position.z > 0 && farmer.rig.position.z < 3);
+  click(0.92, 2.1);
+  assert.equal(click(7.5, 2), false);
+  assert.equal(farmer.path.at(-1)?.x, 0.92);
+  click(2, 0);
+  assert.equal(party.selected, miner);
+  for (let n = 0; n < 100; n++) {
+    party.update(0.03);
+    const p = farmer.rig.position;
+    assert.equal(p.y, at(p.x, p.z) - 0.018);
+  }
+  assert.equal(farmer.rig.position.x, 0.92);
+  assert.equal(farmer.rig.position.z, 2.1);
+  assert.equal(farmer.weight, 0);
+  assert.equal(wood.rig.position.x, -2);
+  assert.equal(miner.rig.position.x, 2);
+  click(2, 0);
+  assert.equal(party.selected, null);
+  assert.equal(uniforms.selection.value.z, 0);
+  party.dispose();
+});
+
+test('the archer and swordsman follow independent orders while the workers stay still', async () => {
+  const { party, click } = await setupParty();
+  const [archer, wood, farmer, miner, swordsman] = party.units;
+  for (const [unit, x] of [
+    [archer, -4],
+    [swordsman, 4],
+  ] as const) {
+    click(x, 0);
+    assert.equal(party.selected, unit);
+    assert.ok(click(x, 3));
+  }
+  for (let i = 0; i < 20; i++) party.update(0.03);
+  for (const unit of [archer, swordsman]) {
+    assert.ok(unit.rig.position.z > 0 && unit.rig.position.z < 3);
+    assert.ok(unit.walk.time > 0 && unit.weight > 0);
+  }
+  assert.equal(party.selected, swordsman);
+  for (let i = 0; i < 60; i++) party.update(0.03);
+  for (const unit of [archer, swordsman]) {
+    assert.equal(unit.rig.position.z, 3);
+    assert.equal(unit.weight, 0);
+  }
+  for (const unit of [wood, farmer, miner]) assert.equal(unit.rig.position.z, 0);
+  party.dispose();
+});
