@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client", "node"],
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo"
+  },
+  "include": [
+    "src/main.ts",
+    "src/ui",
+    "src/core",
+    "src/threeApp/worker/WorkerManager.ts",
+    "test",
+    "tools",
+    "vite.config.ts"
+  ]
+}
