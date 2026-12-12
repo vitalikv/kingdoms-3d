@@ -111,8 +111,8 @@ class RenderWorker {
             const action = this.input.pointer(msg);
             if (dragging !== this.input.dragging) send({ type: 'drag', active: this.input.dragging });
             if (!action) return;
-            if (action === 'click') {
-              const accepted = this.world.click(this.view.rayAt(msg.x, msg.y));
+            if (action !== 'move') {
+              const accepted = this.world.click(this.view.rayAt(msg.x, msg.y), action);
               this.updateOrder(!accepted);
             }
             break;

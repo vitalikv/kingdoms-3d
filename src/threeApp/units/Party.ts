@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import type { ClickAction } from '../interaction/InputManager';
 import { findPath, terrainHit } from '../terrain/Navigation.ts';
 import type { HeightSampler, NavigationGrid, PointXZ, StartingParty } from '../terrain/TerrainTypes.ts';
 import { roster, type UnitName } from './Roster.ts';
@@ -138,23 +139,32 @@ export class Party {
     this.mark();
   }
 
-  public click(caster: T.Raycaster, inspect?: (limit: number) => boolean): boolean {
+  public click(caster: T.Raycaster, action: ClickAction, inspect?: (limit: number) => boolean): boolean {
     const hit = terrainHit(caster.ray, this.env, this.at);
+    if (action === 'command') return this.moveTo(hit);
+
     const { origin, direction } = caster.ray;
     const limit = hit?.distance ?? (direction.y < 0 ? -origin.y / direction.y : Infinity);
     const picked = this.pick(caster, limit + 0.02);
-    // Проверяем объекты перед персонажем и поверхностью земли до выдачи приказа.
     if (inspect?.(Math.min(limit, picked?.distance ?? Infinity))) {
       this.current = null;
-    } else if (picked) {
-      this.current = picked.unit === this.selected ? null : picked.unit;
-    } else if (this.selected) {
-      if (!hit) return false;
-      const others = this.units.filter((u) => u !== this.selected).map((u) => u.path.at(-1) ?? u.rig.position);
-      const path = findPath(this.env, this.selected.rig.position, { x: hit.x, z: hit.z }, others);
-      if (!path) return false;
-      this.selected.path = path;
+    } else if (!picked && action === 'tap') {
+      return this.moveTo(hit);
+    } else {
+      this.current = picked && picked.unit !== this.selected ? picked.unit : null;
     }
+    this.mark();
+    return true;
+  }
+
+  private moveTo(hit: PointXZ | null): boolean {
+    const unit = this.selected;
+    if (!unit) return true;
+    if (!hit) return false;
+    const others = this.units.filter((u) => u !== unit).map((u) => u.path.at(-1) ?? u.rig.position);
+    const path = findPath(this.env, unit.rig.position, { x: hit.x, z: hit.z }, others);
+    if (!path) return false;
+    unit.path = path;
     this.mark();
     return true;
   }

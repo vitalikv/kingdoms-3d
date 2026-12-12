@@ -117,13 +117,20 @@ h1 {
   #options {gap:11px;margin-top:8px}
   #play {margin-top:18px}
 }
+@media(max-width:1260px) {
+  #hint {font-size:13px;text-align:center;line-height:1.6}
+  #hint span {display:block}
+  #hint > i {display:none}
+}
+@media(max-width:980px), (pointer:coarse) {
+  #hint {display:none}
+}
 @media(max-width:980px) {
   #menu {left:5vw;width:320px}
-  #hint {display:none}
   #order {position:relative;width:fit-content;left:auto;bottom:auto;margin:8px auto;transform:none}
 }
 @media(max-width:600px) {
-  #order {font-size:13px}
+  #order {font-size:13px;white-space:normal;text-align:center}
 }
 @media(max-width:760px) and (min-height:541px) {
   #busy.updating {top:74px}

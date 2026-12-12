@@ -6,11 +6,6 @@ import type { OrderState, WorkerToMainMsg } from '@/threeApp/worker/WorkerTypes'
 import { bindResourceBar, showSource } from './ResourceBar';
 
 const sizes = ['Малая', 'Средняя', 'Большая'];
-const orderText: Record<OrderState, string> = {
-  blocked: 'Сюда нельзя пройти',
-  walking: 'В пути',
-  idle: 'Укажите точку на земле',
-};
 
 function element<T extends Element = HTMLElement>(selector: string): T {
   const node = document.querySelector<T>(selector);
@@ -27,6 +22,11 @@ export class UiMain extends ContextSingleton {
   private readonly seed = element<HTMLInputElement>('#seed');
   private readonly settings: MapSettings = { type: 0, size: SIZES[1], seed: Number(this.seed.value) };
   private readonly worker = WorkerManager.inst();
+  private readonly orderText: Record<OrderState, string> = {
+    blocked: 'Сюда нельзя пройти',
+    walking: 'В пути',
+    idle: 'Укажите точку на земле',
+  };
   private requestId = 0;
   private openWhenReady = false;
   private overview = false;
@@ -68,7 +68,7 @@ export class UiMain extends ContextSingleton {
         this.stage.classList.toggle('selected', !!msg.label);
         showSource(element('#source'), msg.source);
         order.hidden = !msg.label;
-        order.textContent = msg.label ? msg.label + ' · ' + orderText[msg.state] : '';
+        order.textContent = msg.label ? msg.label + ' · ' + this.orderText[msg.state] : '';
         break;
       }
       case 'error':
@@ -127,6 +127,9 @@ export class UiMain extends ContextSingleton {
   }
 
   private bindControls(): void {
+    this.canvas.addEventListener('pointerdown', ({ pointerType }) => {
+      this.orderText.idle = pointerType === 'mouse' ? 'ПКМ — идти · ЛКМ по земле — снять выделение' : 'Коснитесь земли';
+    });
     document.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((button) => {
       button.addEventListener('click', () => {
         const dir = Number(button.dataset.step);

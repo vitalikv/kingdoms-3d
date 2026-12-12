@@ -3,6 +3,7 @@ import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { sampler, smooth } from '../terrain/Terrain';
 import type { Environment, HeightSampler, SourceInfo } from '../terrain/TerrainTypes';
 import { obstacleRadius, sourceInfo } from '../terrain/Resources';
+import type { ClickAction } from '../interaction/InputManager';
 import type { PropHit } from '../interaction/PropPicking';
 import { workerMaterial, sharedUniforms, type SharedUniforms, type Textures } from './Materials';
 import { Foliage } from './Foliage';
@@ -47,8 +48,8 @@ export class Landscape {
     this.sourceMarker.set(0, 0, 0);
   }
 
-  public click(caster: T.Raycaster): boolean {
-    return this.party.click(caster, (limit) => {
+  public click(caster: T.Raycaster, action: ClickAction): boolean {
+    return this.party.click(caster, action, (limit) => {
       const hit = this.vegetation.pick(caster, limit);
       const prev = this.inspected;
       if (!hit || (prev?.patch === hit.patch && prev.kind === hit.kind && prev.index === hit.index)) {

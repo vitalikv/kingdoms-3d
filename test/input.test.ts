@@ -50,7 +50,7 @@ test('клик отличается от поворота камеры и отм
     y: 80,
   };
   input.pointer(down);
-  assert.equal(input.pointer({ ...down, type: 'pointerup', x: 72 }), 'click');
+  assert.equal(input.pointer({ ...down, type: 'pointerup', x: 72 }), 'select');
   input.pointer(down);
   input.pointer({ ...down, type: 'pointercancel' });
   assert.equal(input.pointer({ ...down, type: 'pointerup' }), null);
@@ -64,6 +64,31 @@ test('клик отличается от поворота камеры и отм
   assert.ok(position.distanceTo(view.camera.position) > 0.1);
 });
 
+test('клик ПКМ отдаёт приказ, перетаскивание ПКМ только сдвигает камеру', () => {
+  const { input, view } = setup();
+  const down: PointerMessage = {
+    type: 'pointerdown',
+    pointerType: 'mouse',
+    pointerId: 1,
+    button: 2,
+    x: 70,
+    y: 80,
+  };
+  input.pointer(down);
+  assert.equal(input.pointer({ ...down, type: 'pointerup', x: 73 }), 'command');
+  input.pointer(down);
+  assert.equal(input.pointer({ ...down, type: 'pointercancel' }), null);
+
+  const focus = view.focus.clone();
+  input.pointer(down);
+  assert.equal(input.pointer({ ...down, type: 'pointermove', button: -1, x: 105 }), 'move');
+  assert.ok(view.focus.distanceTo(focus) > 0);
+  assert.equal(input.pointer({ ...down, type: 'pointerup', x: 105 }), null);
+
+  input.pointer({ ...down, button: 1 });
+  assert.equal(input.pointer({ ...down, type: 'pointerup', button: 1 }), null);
+});
+
 test('жест двумя пальцами меняет масштаб без клика, потеря фокуса останавливает движение', () => {
   const { input, view } = setup();
   const first: PointerMessage = {
@@ -75,6 +100,8 @@ test('жест двумя пальцами меняет масштаб без к
     y: 10,
   };
   const second = { ...first, pointerId: 2, x: 120 };
+  input.pointer(first);
+  assert.equal(input.pointer({ ...first, type: 'pointerup' }), 'tap');
   input.pointer(first);
   input.pointer(second);
   const distance = view.distance;

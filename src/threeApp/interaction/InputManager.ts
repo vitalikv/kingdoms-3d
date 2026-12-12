@@ -2,6 +2,8 @@ import { ContextSingleton } from '../../core/ContextSingleton.ts';
 import { CameraManager } from '../scene/CameraManager.ts';
 import type { PointerMessage } from '../worker/WorkerTypes';
 
+export type ClickAction = 'select' | 'command' | 'tap';
+
 interface Pointer {
   x: number;
   y: number;
@@ -29,7 +31,7 @@ export class InputManager extends ContextSingleton {
     this.keys.clear();
   }
 
-  public pointer(event: PointerMessage): 'click' | 'move' | null {
+  public pointer(event: PointerMessage): ClickAction | 'move' | null {
     const { pointerId, x, y, button, type } = event;
     if (type === 'pointerdown') {
       this.pointers.set(pointerId, { x, y, button, drag: false });
@@ -46,7 +48,10 @@ export class InputManager extends ContextSingleton {
     const tap = !pos.drag && Math.hypot(dx, dy) < dragThreshold;
     if (type !== 'pointermove') {
       this.pointers.delete(pointerId);
-      return type === 'pointerup' && pos.button === 0 && tap ? 'click' : null;
+      if (type !== 'pointerup' || !tap || button !== pos.button) return null;
+      if (event.pointerType !== 'mouse') return button === 0 ? 'tap' : null;
+      if (button === 0) return 'select';
+      return button === 2 ? 'command' : null;
     }
     if (tap) return null;
 

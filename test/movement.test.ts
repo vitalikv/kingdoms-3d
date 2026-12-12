@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { ClickAction } from '../src/threeApp/interaction/InputManager.ts';
 import { sampler } from '../src/threeApp/terrain/Terrain.ts';
 import { terrainHit, walkableGrid, findPath } from '../src/threeApp/terrain/Navigation.ts';
 import { Party } from '../src/threeApp/units/Party.ts';
@@ -61,12 +62,56 @@ async function setupParty() {
   const env = { size: 16, step: 1, free: walkableGrid(16, at, []), start: { workers, yaw: 0 } };
   const uniforms = { selection: { value: new T.Vector3() }, destination: { value: new T.Vector3() } };
   const party = new Party(env, at, models, new T.MeshBasicMaterial({ side: T.DoubleSide }), uniforms);
-  const click = (x: number, z: number) => {
+  const click = (x: number, z: number, action: ClickAction = 'tap') => {
     party.root.updateMatrixWorld(true);
-    return party.click(new T.Raycaster(new T.Vector3(x, 7, z), new T.Vector3(0, -1, 0)));
+    return party.click(new T.Raycaster(new T.Vector3(x, 7, z), new T.Vector3(0, -1, 0)), action);
   };
   return { party, click, uniforms, at };
 }
+
+test('ЛКМ по земле снимает выделение и сохраняет маршрут, заданный ПКМ', async () => {
+  const { party, click, uniforms } = await setupParty();
+  const farmer = party.units[2];
+  click(0, 0, 'command');
+  assert.equal(party.selected, null);
+  click(0, 0, 'select');
+  assert.equal(party.selected, farmer);
+  click(0, 3, 'command');
+  assert.deepEqual(farmer.path.at(-1), { x: 0, z: 3 });
+  party.update(0.05);
+  click(1, 2, 'command');
+  assert.equal(click(2, 0, 'command'), false, 'точка занята другим персонажем');
+  assert.equal(party.selected, farmer);
+  assert.deepEqual(farmer.path.at(-1), { x: 1, z: 2 });
+  assert.equal(uniforms.destination.value.z, 1);
+
+  click(0, -3, 'select');
+  assert.equal(party.selected, null);
+  assert.equal(uniforms.selection.value.z, 0);
+  assert.equal(uniforms.destination.value.z, 0);
+  click(0, -3, 'command');
+  for (let n = 0; n < 100; n++) party.update(0.03);
+  assert.equal(farmer.rig.position.x, 1);
+  assert.equal(farmer.rig.position.z, 2);
+  party.dispose();
+});
+
+test('ЛКМ сразу выбирает другого персонажа, повторный клик снимает выделение', async () => {
+  const { party, click, uniforms } = await setupParty();
+  const [, , farmer, miner] = party.units;
+  click(0, 0, 'select');
+  click(0, 3, 'command');
+  click(2, 0, 'select');
+  assert.equal(party.selected, miner);
+  assert.equal(uniforms.selection.value.x, miner.rig.position.x);
+  assert.equal(uniforms.destination.value.z, 0);
+  click(2, 3, 'command');
+  assert.deepEqual(miner.path.at(-1), { x: 2, z: 3 });
+  assert.deepEqual(farmer.path.at(-1), { x: 0, z: 3 });
+  click(2, 0, 'select');
+  assert.equal(party.selected, null);
+  party.dispose();
+});
 
 test('one selected worker can be redirected, walks on the terrain and returns to idle', async () => {
   const { party, click, uniforms, at } = await setupParty();
@@ -99,19 +144,24 @@ test('one selected worker can be redirected, walks on the terrain and returns to
   party.dispose();
 });
 
-test('осмотр объекта снимает выбор работника и сохраняет уже заданный маршрут', async () => {
+test('ЛКМ и касание переключают выбор с работника на объект, сохраняя маршрут', async () => {
   const { party, click, uniforms } = await setupParty();
-  click(0, 0);
-  const worker = party.selected!;
-  click(0, 3);
   const ray = new T.Raycaster(new T.Vector3(2, 7, 0), new T.Vector3(0, -1, 0));
-  party.click(ray, (limit) => {
-    assert.ok(limit > 0 && limit < 4, 'луч ограничен персонажем перед точкой на земле');
-    return true;
-  });
-  assert.equal(party.selected, null);
-  assert.deepEqual(worker.path.at(-1), { x: 0, z: 3 });
-  assert.equal(uniforms.selection.value.z, 0);
+  for (const action of ['select', 'tap'] as const) {
+    click(0, 0, action);
+    const worker = party.selected!;
+    click(0, 3, action === 'select' ? 'command' : 'tap');
+    let inspected = false;
+    party.click(ray, action, (limit) => {
+      assert.ok(limit > 0 && limit < 4, 'луч ограничен персонажем перед точкой на земле');
+      inspected = true;
+      return true;
+    });
+    assert.ok(inspected);
+    assert.equal(party.selected, null);
+    assert.deepEqual(worker.path.at(-1), { x: 0, z: 3 });
+    assert.equal(uniforms.selection.value.z, 0);
+  }
   party.dispose();
 });
 
