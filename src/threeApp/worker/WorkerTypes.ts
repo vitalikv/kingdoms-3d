@@ -1,5 +1,6 @@
 import type { MapSettings } from '@/core/MapSettings';
 import type { SourceInfo } from '../terrain/TerrainTypes';
+import type { UnitName } from '../units/Roster';
 
 export interface Viewport {
   width: number;
@@ -53,5 +54,5 @@ export type WorkerToMainMsg =
   | { type: 'ready'; id: number }
   | { type: 'menu' }
   | { type: 'drag'; active: boolean }
-  | { type: 'order'; label: string | null; state: OrderState; source: SourceInfo | null }
+  | { type: 'order'; unit: UnitName | null; state: OrderState; source: SourceInfo | null }
   | { type: 'error'; message: string };

@@ -88,13 +88,15 @@ h1 {
 .tool {min-width:44px;height:44px;background:#101b1beb;color:#f6e5c1;padding:0 14px;box-shadow:0 2px 9px #0004}
 .tool:hover {background:#3a3528f5}
 .tool svg {color:var(--gold)}
-#full,#overview,#back,#map-buttons,#compass,#hint,#busy {position:absolute}
-#full,#overview,#map-buttons {right:var(--edge)}
+#full,#overview,#back,#map-controls,#hint,#busy {position:absolute}
+#full,#overview,#map-controls {right:var(--edge)}
 #full,#back {top:var(--edge)}
 #full {padding:0}
-#back,#compass {left:var(--edge)}
-#map-buttons,#compass,#overview {bottom:var(--edge)}
-#map-buttons {display:flex;gap:6px}
+#back,#map-controls {left:var(--edge)}
+#map-controls,#overview {bottom:var(--edge)}
+#map-controls {display:flex;align-items:end;gap:12px;pointer-events:none}
+#map-controls>* {pointer-events:auto}
+#map-buttons {display:flex;gap:6px;margin-left:auto}
 #map-buttons button {width:44px;padding:0}
 #out,#in {font-size:22px}
 #compass {padding:5px;background:#142121f5}
@@ -104,8 +106,6 @@ h1 {
 #hint i {display:inline-block;width:4px;height:4px;margin:0 .68em .15em;transform:rotate(45deg);background:var(--gold)}
 .playing #hint {animation:prompt 8s both}
 .selected #hint {display:none}
-#order {position:absolute;left:50%;bottom:var(--edge);transform:translateX(-50%);white-space:nowrap;pointer-events:none;background:#101b1bed;border:1px solid #c9ab7299;border-radius:4px;padding:.65em 1em;color:var(--ivory);font-size:14px}
-#order::before {content:"";display:inline-block;width:7px;height:7px;margin:0 .8em 2px 0;background:var(--gold);transform:rotate(45deg)}
 @keyframes prompt {0%,93%{opacity:1}100%{opacity:0}}
 #busy {inset:0;background:#101916f5;display:grid;place-items:center;z-index:5;font:20px var(--serif);text-align:center;padding:24px;color:var(--gold)}
 #busy.updating {inset:var(--edge) auto auto 50%;transform:translateX(-50%);border:1px solid #c9ab727a;border-radius:4px;padding:12px 18px;font-size:16px;pointer-events:none;white-space:nowrap}
@@ -127,10 +127,6 @@ h1 {
 }
 @media(max-width:980px) {
   #menu {left:5vw;width:320px}
-  #order {position:relative;width:fit-content;left:auto;bottom:auto;margin:8px auto;transform:none}
-}
-@media(max-width:600px) {
-  #order {font-size:13px;white-space:normal;text-align:center}
 }
 @media(max-width:760px) and (min-height:541px) {
   #busy.updating {top:74px}
@@ -163,8 +159,5 @@ h1 {
   #menu {width:64vw}
   h1 {display:none}
   #overview span {display:none}
-}
-@media(max-height:380px) and (min-width:410px) and (max-width:539px) {
-  #order {position:absolute;right:var(--edge);bottom:calc(var(--edge) + 44px);margin:0}
 }
 @media(prefers-reduced-motion:reduce) { * {transition:none!important} }

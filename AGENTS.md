@@ -19,12 +19,12 @@
 | [src/threeApp/interaction/](src/threeApp/interaction/) | Обработка мыши, касаний и клавиатуры, определение объекта окружения под указателем |
 | [src/threeApp/scene/](src/threeApp/scene/) | Камера, отрисовка ландшафта, растительность, материалы и мини-карта |
 | [src/threeApp/terrain/](src/threeApp/terrain/) | Генерация рельефа, размещение объектов, запасы источников, сетка проходимости и поиск пути |
-| [src/threeApp/units/](src/threeApp/units/) | Состав отряда, выбор, движение и анимация персонажей |
-| [src/assets/](src/assets/) | Модели GLB, текстуры JPG и [источники текстур](src/assets/credits.md) |
-| [tools/](tools/) | Исходники Blender, генератор окружения и скрипт автономной сборки |
+| [src/threeApp/units/](src/threeApp/units/) | Состав отряда, имена, характеристики, выбор, движение и анимация персонажей |
+| [src/assets/](src/assets/) | Модели GLB, портреты WebP, текстуры JPG и [источники текстур](src/assets/credits.md) |
+| [tools/](tools/) | Исходники Blender, рендер портретов, генератор окружения и скрипт автономной сборки |
 | [test/](test/) | Тесты карты, персонажей, движения, управления, запасов и контекстов |
 | [docs/](docs/) | [Проект игровой экономики](docs/game-design.md) |
-| [docs/units/](docs/units/) | [Модели юнитов и производительность](docs/units/unit-models.md), изображения персонажей и анимация ходьбы |
+| [docs/units/](docs/units/) | [Карточка и характеристики персонажей](docs/units/unit-characteristics.md), [модели и производительность](docs/units/unit-models.md), изображения персонажей и анимация ходьбы |
 
 ## Как связаны интерфейс и сцена
 
@@ -37,6 +37,10 @@
 ## Управление на карте
 
 [InputManager](src/threeApp/interaction/InputManager.ts) отличает клики и касания от перетаскивания. ЛКМ сразу переключает выделение на другого персонажа или источник ресурса. Клик по уже выбранному объекту или неинтерактивной части карты снимает выделение. ПКМ задаёт или меняет маршрут выбранного персонажа. Смена и снятие выделения сохраняют маршрут. Перетаскивание с ЛКМ поворачивает камеру, с ПКМ сдвигает её. На сенсорном экране касание выбирает объект или персонажа, касание земли задаёт маршрут.
+
+## Карточка персонажа
+
+При выборе персонажа `RenderWorker` передаёт ключ модели в поле `unit` сообщения `order`. [UnitCard.ts](src/ui/UnitCard.ts) по этому ключу берёт из [Roster.ts](src/threeApp/units/Roster.ts) имя, профессию, возраст, здоровье, силу, ловкость, выносливость и интеллект. У стартового отряда они постоянны и не влияют на движение. Для всех персонажей используется одна карточка. При изменении состояния маршрута обновляется только подсказка. Крестик и Esc снимают выделение, сохраняя маршрут.
 
 ## Ресурсы и население
 
@@ -54,7 +58,14 @@
 
 - **Персонажи.** Исходник — `tools/workers.blend`, результат экспорта — `src/assets/workers.glb`. Имена моделей соответствуют ключам [Roster.ts](src/threeApp/units/Roster.ts). Например, для модели `Farmer` скелет называется `FarmerRig`, а анимация ходьбы — `FarmerWalk`. Эти имена проверяет [workers.test.ts](test/workers.test.ts).
 - **Рабочие.** В [исходной позе](docs/units/workers.png) лесоруб держит топор, рудокоп — кирку, у фермерки руки свободны. У каждого один меш с цветами вершин. [Цикл ходьбы](docs/units/workers-walk.webp) занимает кадры 0–24 при 24 кадрах/с. Свободные руки сгибаются в локтях, кость `MinerHandR` ведёт кисть и кирку, `FarmerHemL` и `FarmerHemR` управляют задней частью юбки. Для экспорта временно помести все арматуры в начало координат, сохрани активные цвета вершин и анимации Actions. Материалы и нормали в GLB не нужны.
+- **Портреты.** После изменения внешности запусти [portraits.py](tools/portraits.py). Скрипт открывает `tools/workers.blend`, отрисовывает пять портретов в [src/assets/portraits/](src/assets/portraits/) и оставляет исходник без изменений. Имена файлов совпадают с ключами моделей. Vite встраивает WebP в интерфейс через `?inline`, в том числе для автономной сборки.
 - **Окружение.** Генератор [scenery.py](tools/scenery.py) при запуске перезаписывает `tools/scenery.blend` и `src/assets/scenery.glb`. [Foliage](src/threeApp/scene/Foliage.ts) использует из этой библиотеки модели `BerryBush`, `ClayDeposit`, `IronDeposit`, `GoldDeposit` и их упрощённые варианты с суффиксом `Low`. Геометрия моделей общая для всех карт. Деревья и обычные валуны создаются программно.
+
+Команда для обновления портретов из корня проекта в PowerShell
+
+```powershell
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/portraits.py
+```
 
 Команда для повторной генерации окружения из корня проекта в PowerShell
 
@@ -65,7 +76,7 @@
 ## Проверки и сборка
 
 - `npm run typecheck` проверяет типы приложения и воркеров по [tsconfig.app.json](tsconfig.app.json) и [tsconfig.worker.json](tsconfig.worker.json).
-- `npm test` запускает тесты Node.js. Тесты персонажей и движения читают `src/assets/workers.glb` напрямую. [sources.test.ts](test/sources.test.ts) проверяет `scenery.glb`, размещение, запасы и выбор объектов.
+- `npm test` запускает тесты Node.js. Тесты персонажей и движения читают `src/assets/workers.glb` напрямую. [workers.test.ts](test/workers.test.ts) также проверяет имена, характеристики и портреты отряда. [sources.test.ts](test/sources.test.ts) проверяет `scenery.glb`, размещение, запасы и выбор объектов.
 - `npm run build` проверяет типы, собирает сайт в `dist/` и создаёт автономный файл `dist/kingdoms.html` для открытия через `file://`.
 
 [WorkerManager.ts](src/threeApp/worker/WorkerManager.ts) импортирует модели и текстуры из `src/assets/` через Vite. При изменении путей или форматов ресурсов проверь также [standalone.ts](tools/standalone.ts). Он встраивает воркер, GLB и JPG из `dist/assets/` в автономный HTML.

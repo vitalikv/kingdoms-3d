@@ -81,7 +81,7 @@
   #settlement {width:calc(100% - 2 * (var(--edge) + var(--top-height) + 8px));gap:8px;--icon:clamp(24px,4vw,34px)}
   #population {width:clamp(76px,11vw,100px)}
   .counter button {font-size:clamp(14px,2vw,17px);gap:4px}
-  #settlement:has(.show-tip) ~ :is(#order,#source) {visibility:hidden}
+  #settlement:has(.show-tip) ~ #source {visibility:hidden}
 }
 @media (min-width:540px) and (max-width:980px) {
   #resources .counter:first-child .resource-tip {left:0;transform:none}

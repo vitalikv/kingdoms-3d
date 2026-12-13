@@ -4,6 +4,7 @@ import { ResourceManager } from '@/core/ResourceManager';
 import { WorkerManager } from '@/threeApp/worker/WorkerManager';
 import type { OrderState, WorkerToMainMsg } from '@/threeApp/worker/WorkerTypes';
 import { bindResourceBar, showSource } from './ResourceBar';
+import { showUnit } from './UnitCard';
 
 const sizes = ['Малая', 'Средняя', 'Большая'];
 
@@ -63,14 +64,11 @@ export class UiMain extends ContextSingleton {
       case 'drag':
         this.canvas.classList.toggle('hold', msg.active);
         break;
-      case 'order': {
-        const order = element('#order');
-        this.stage.classList.toggle('selected', !!msg.label);
+      case 'order':
+        this.stage.classList.toggle('selected', !!msg.unit);
         showSource(element('#source'), msg.source);
-        order.hidden = !msg.label;
-        order.textContent = msg.label ? msg.label + ' · ' + this.orderText[msg.state] : '';
+        showUnit(element('#unit'), msg.unit, this.orderText[msg.state]);
         break;
-      }
       case 'error':
         this.showError(msg.message);
         break;
@@ -156,7 +154,7 @@ export class UiMain extends ContextSingleton {
     };
     this.play.onclick = () => this.changeMode(true);
     element('#back').onclick = () => this.changeMode(false);
-    element('#source-close').onclick = () => this.worker.send({ type: 'deselect' });
+    element('#unit-close').onclick = element('#source-close').onclick = () => this.worker.send({ type: 'deselect' });
     element('#overview').onclick = () => {
       this.setOverview(!this.overview);
       this.worker.send({ type: 'overview', enabled: this.overview });

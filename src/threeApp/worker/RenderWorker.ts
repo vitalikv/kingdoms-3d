@@ -4,7 +4,6 @@ import { CameraManager } from '../scene/CameraManager';
 import { RendererManager } from '../scene/RendererManager';
 import type { Environment } from '../terrain/TerrainTypes';
 import type { Landscape } from '../scene/Landscape';
-import { roster } from '../units/Roster';
 import TerrainWorker from './TerrainWorker.ts?worker&inline';
 import type { MainToWorkerMsg, WorkerToMainMsg, OrderState } from './WorkerTypes';
 
@@ -163,16 +162,16 @@ class RenderWorker {
     }
     const selected = this.world?.party.selected;
     const source = this.world?.source ?? null;
-    const label = selected ? roster[selected.name].label : null;
+    const unit = selected?.name ?? null;
     const state: OrderState =
       this.blockedTimer !== undefined ? 'blocked' : selected?.path.length ? 'walking' : 'idle';
     const previous = this.order?.source;
     if (
-      this.order?.label === label && this.order.state === state &&
+      this.order?.unit === unit && this.order.state === state &&
       previous?.kind === source?.kind && previous?.remaining === source?.remaining &&
       previous?.capacity === source?.capacity
     ) return;
-    this.order = { type: 'order', label, state, source };
+    this.order = { type: 'order', unit, state, source };
     send(this.order);
   }
 

@@ -7,8 +7,26 @@ import { AnimationMixer, LoopOnce, SkinnedMesh, Vector3 } from 'three';
 import { SIZES, TYPES } from '../src/core/MapSettings.ts';
 import { PROP_KINDS } from '../src/threeApp/terrain/TerrainTypes.ts';
 import { sampler } from '../src/threeApp/terrain/Terrain.ts';
+import { maxHealth, profiles, unitNames } from '../src/threeApp/units/Roster.ts';
 
 const names = ['Woodcutter', 'Farmer', 'Miner', 'Archer', 'Swordsman'];
+
+test('у каждого стартового персонажа есть имя, характеристики и портрет', async () => {
+  const givenNames = new Set<string>();
+  for (const unit of unitNames) {
+    const profile = profiles[unit];
+    assert.ok(profile.givenName.trim() && !givenNames.has(profile.givenName), unit);
+    givenNames.add(profile.givenName);
+    assert.ok(Number.isInteger(profile.age) && profile.age > 0, unit);
+    assert.equal(profile.health, maxHealth, unit);
+    for (const key of ['strength', 'agility', 'endurance', 'intelligence'] as const) {
+      const value = profile[key];
+      assert.ok(Number.isInteger(value) && value >= 1 && value <= 10, `${unit}.${key}`);
+    }
+    const portrait = await readFile(new URL(`../src/assets/portraits/${unit}.webp`, import.meta.url));
+    assert.equal(portrait.toString('ascii', 8, 12), 'WEBP', unit);
+  }
+});
 
 async function loadWorkers() {
   const glb = await readFile(new URL('../src/assets/workers.glb', import.meta.url));

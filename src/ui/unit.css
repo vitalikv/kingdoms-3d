@@ -1,0 +1,97 @@
+#unit {
+  --pad:14px;
+  position:relative;width:378px;min-width:0;padding:12px var(--pad) 0;
+  background:radial-gradient(ellipse at 10% 0%,#334942e8,transparent 70%),#101c1bfa;
+  border:1px solid #d5b476bb;border-radius:5px;
+  box-shadow:inset 0 0 0 2px #0e1617aa,inset 0 3px #f6d39322,0 3px 12px #0005;
+  font-variant-numeric:tabular-nums;
+}
+.unit-header {display:flex;align-items:center;gap:14px}
+#unit-portrait {
+  flex:none;border:1px solid #ddb771;border-radius:4px;
+  background:radial-gradient(ellipse at 50% 70%,#628185,#223846 80%);
+  box-shadow:0 0 0 2px #0d1919,0 2px 6px #0007;
+}
+.unit-info {flex:1}
+#unit-name {display:block;font:600 25px/1.1 var(--serif);color:var(--gold);text-shadow:0 2px 4px #0006}
+#unit-role {margin:2px 0 7px;font-size:14px;color:#f2e7d0}
+#unit-close {position:absolute;top:2px;right:2px;width:40px;height:40px;color:var(--gold)}
+#unit-close:hover {color:white}
+.unit-health {display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;white-space:nowrap}
+.unit-health svg {stroke-width:1;width:17px;height:17px}
+.unit-health progress {
+  --life:linear-gradient(to bottom,#ff9571,#d04c3d 48%,#ac302d);
+  flex:1;width:0;height:7px;appearance:none;border:0;border-radius:2px;overflow:hidden;
+  background:#080f0e;box-shadow:0 0 0 1px #050d0c,0 1px 0 1px #f6d39333;
+}
+.unit-health progress::-webkit-progress-bar {background:#080f0e}
+.unit-health progress::-webkit-progress-value {background:var(--life)}
+.unit-health progress::-moz-progress-bar {background:var(--life)}
+.unit-stats {
+  display:grid;grid-template-columns:1.08fr 1fr;gap:6px 24px;
+  margin:11px 0 0;padding:9px 0 10px;border-top:1px solid #c9ab7252;
+}
+.unit-stats div,.unit-stats dt {display:flex;align-items:center;gap:6px}
+.unit-stats dt {font-size:14px}
+.unit-stats svg {width:20px;height:20px;stroke:none;filter:drop-shadow(0 1px 1px #0009)}
+.unit-stats dd {margin:0 0 0 auto;white-space:nowrap;font-size:12px;color:#beaf96}
+.unit-stats b {font-size:16px;color:var(--ivory)}
+#order {
+  margin:0 calc(-1 * var(--pad));padding:7px;background:#060d0a52;border-top:1px solid #c9ab723b;
+  text-align:center;color:#e3cda4;font-size:13px;
+}
+
+@media (max-width:799px), (max-height:620px) {
+  #map-controls {gap:8px}
+  #unit {--pad:10px;width:340px;padding-top:9px}
+  .unit-header {gap:10px}
+  #unit-portrait {width:62px;height:62px}
+  #unit-name {font-size:21px}
+  #unit-role {margin:1px 0 4px;font-size:13px}
+  .unit-stats {margin-top:8px;gap:4px 14px;padding:7px 0}
+  .unit-stats dt {font-size:13px}
+  .unit-stats b {font-size:14px}
+  #order {padding:5px;font-size:12px}
+}
+@media (max-width:689px) {
+  .selected #map-buttons {display:grid;grid-template-columns:repeat(2,1fr)}
+  .selected #mini {width:106px}
+}
+@media (max-width:539px) {
+  #map-controls {display:grid;grid-template-columns:auto 1fr}
+  #unit {grid-column:1/-1;grid-row:2;width:100%;max-width:378px;justify-self:center}
+}
+@media (min-width:540px) and (max-width:599px), (max-width:349px) {
+  .unit-stats {gap:4px 9px}
+  .unit-stats div,.unit-stats dt {gap:3px}
+  .unit-stats dt,.unit-stats dd {font-size:11px}
+  .unit-stats svg {width:16px;height:16px}
+  #order {font-size:11px}
+}
+@media (max-height:500px), (max-width:539px) and (max-height:740px) {
+  .selected #map-name {display:none}
+  .selected #mini {width:clamp(72px,13svh,88px)}
+  #unit {padding-top:5px}
+  #unit-close {top:0;right:0;width:34px;height:34px}
+  .unit-header {gap:8px}
+  #unit-portrait {width:42px;height:42px}
+  #unit-name {display:inline;font-size:18px}
+  #unit-role {display:inline;margin-left:4px;font-size:12px}
+  .unit-health {font-size:12px}
+  .unit-stats {margin-top:5px;gap:2px 10px;padding:4px 0}
+  .unit-stats svg {width:16px;height:16px}
+  .unit-stats dt,.unit-stats b {font-size:12px}
+  #order {padding:3px}
+}
+@media (max-width:539px) and (max-height:500px) {
+  .selected #map-controls {position:static;margin:6px var(--edge);align-items:start}
+  .selected #map-buttons {display:flex}
+  .selected #mini {width:52px}
+  #unit {position:absolute;bottom:var(--edge);inset-inline:var(--edge);width:auto;margin:auto}
+}
+@media (min-width:540px) and (max-height:370px) {
+  #order {
+    position:fixed;inset:calc(var(--edge) + var(--top-height) + 6px) 0 auto;
+    margin:auto;width:fit-content;padding:3px 9px;background:#101b1bed;border-radius:4px;
+  }
+}
