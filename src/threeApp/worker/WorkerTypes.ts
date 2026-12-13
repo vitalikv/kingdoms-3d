@@ -1,4 +1,6 @@
 import type { MapSettings } from '@/core/MapSettings';
+import type { ResourceKind } from '@/core/ResourceManager';
+import type { WorkInfo } from '../units/Gathering';
 import type { Inventory, InventoryCommand } from '@/core/Inventory';
 import type { InventoryResult, StyleResult, UnitId, UnitInfo } from '@/core/Residents';
 import type { Style } from '@/core/Appearance';
@@ -62,7 +64,7 @@ export type MainToWorkerMsg =
   | { type: 'keydown' | 'keyup'; code: string }
   | PointerMessage;
 
-export type OrderState = 'blocked' | 'walking' | 'idle';
+export type OrderState = 'blocked' | 'empty' | 'walking' | 'idle';
 export type MapCursor = 'default' | 'drag' | 'rotate';
 
 export type WorkerToMainMsg =
@@ -72,6 +74,7 @@ export type WorkerToMainMsg =
   | { type: 'ready'; id: number; population: number; capacity: number; placing: boolean; readyMs: number }
   | { type: 'placement'; mapId: number; revision: number; issue?: PlacementIssue | 'offscreen'; suggested: boolean }
   | { type: 'founded'; mapId: number; population: number; capacity: number }
+  | { type: 'stock'; mapId: number; kind: ResourceKind; amount: number }
   | { type: 'menu' }
   | { type: 'cursor'; mapId: number; cursor: MapCursor }
   | {
@@ -79,6 +82,7 @@ export type WorkerToMainMsg =
       mapId: number;
       unit: UnitInfo | null;
       state: OrderState;
+      work?: WorkInfo;
       source: SourceInfo | null;
       hallPlaces?: number;
       inventory?: Inventory;

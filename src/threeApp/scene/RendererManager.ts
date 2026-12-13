@@ -81,14 +81,14 @@ export class RendererManager extends ContextSingleton {
     this.landscape = world;
     this.scene.add(world.root);
     this.shadowKey = '';
-    this.minimap.setMap(env);
+    this.minimap.setMap(world);
     CameraManager.inst().setMap(world, type, !!extra);
     return world;
   }
 
   public founded(): void {
     this.shadowKey = '';
-    this.minimap.setMap(this.landscape!.env);
+    this.minimap.setMap(this.landscape!);
     this.guide.width = this.guide.height = 1;
     CameraManager.inst().reset();
   }

@@ -60,9 +60,15 @@
 .unit-stats dd {margin:0 0 0 auto;white-space:nowrap;font-size:12px;color:#beaf96}
 .unit-stats b {font-size:16px;color:var(--ivory)}
 #order {
+  display:flex;align-items:center;justify-content:center;gap:12px;
   margin:0 calc(-1 * var(--pad));padding:7px;background:#060d0a52;border-top:1px solid #c9ab723b;
   text-align:center;color:#e3cda4;font-size:13px;
 }
+#cargo {
+  display:flex;align-items:center;gap:6px;white-space:nowrap;color:var(--ivory);
+  padding-left:12px;border-left:1px solid #c9ab7252;
+}
+#cargo svg {width:23px;height:23px;stroke:none;filter:drop-shadow(0 1px 2px #0008)}
 
 @media (max-width:799px), (max-height:620px) {
   #map-controls {gap:8px}

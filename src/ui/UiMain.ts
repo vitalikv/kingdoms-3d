@@ -34,6 +34,7 @@ export class UiMain extends ContextSingleton {
   private showPopulation!: ReturnType<typeof bindResourceBar>;
   private readonly orderText: Record<OrderState, string> = {
     blocked: 'Сюда нельзя пройти',
+    empty: 'Запас исчерпан',
     walking: 'В пути',
     idle: 'Укажите точку на земле',
   };
@@ -85,6 +86,9 @@ export class UiMain extends ContextSingleton {
         this.showPopulation(msg.population, msg.capacity);
         this.placement.founded();
         break;
+      case 'stock':
+        if (msg.mapId === this.requestId) ResourceManager.inst().set(msg.kind, msg.amount);
+        break;
       case 'statistics':
         if (msg.mapId === this.requestId) this.statistics.update(msg.data);
         break;
@@ -109,7 +113,7 @@ export class UiMain extends ContextSingleton {
         if (msg.unit && msg.inventory && !msg.result) {
           this.stage.classList.toggle('unit-on-left', this.pointerOnLeft);
         }
-        showUnit(element('#unit'), msg.unit, this.orderText[msg.state], msg.portrait);
+        showUnit(element('#unit'), msg, this.orderText[msg.state]);
         this.inventory.update(msg);
         this.stylePicker.update(msg.mapId, msg.unit);
         break;
@@ -175,7 +179,7 @@ export class UiMain extends ContextSingleton {
   private bindControls(): void {
     this.canvas.addEventListener('pointerdown', ({ pointerType, offsetX }) => {
       this.pointerOnLeft = offsetX < this.canvas.clientWidth / 2;
-      this.orderText.idle = pointerType === 'mouse' ? 'ПКМ — идти · ЛКМ по земле — снять выделение' : 'Коснитесь земли';
+      this.orderText.idle = pointerType === 'mouse' ? 'ПКМ по источнику — добывать · по земле — идти' : 'Коснитесь источника или земли';
     });
     document.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((button) => {
       button.addEventListener('click', () => {

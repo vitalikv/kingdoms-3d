@@ -1,10 +1,12 @@
 import type { Ray } from 'three';
-import { obstacleRadius } from './Resources.ts';
-import { blockHall, type TownHallSite } from './TownHall.ts';
+import { obstacleRadius, staysAfterHarvest } from './Resources.ts';
+import { blockHall, hallClearance, type TownHallSite } from './TownHall.ts';
+import { TILE } from './Terrain.ts';
 import {
   PROP_KINDS,
   type HeightSampler,
   type NavigationGrid,
+  type Patch,
   type PointXZ,
   type PropKind,
 } from './TerrainTypes.ts';
@@ -59,7 +61,9 @@ export function terrainHit(
 
 // Each metre square must be dry at all four corners. This also keeps
 // diagonal paths out of narrow streams on the coarser 2048 terrain.
-export function walkableGrid(size: number, at: HeightSampler, patches: Record<PropKind, ArrayLike<number>>[], hall?: TownHallSite) {
+type Obstacles = Record<PropKind, ArrayLike<number>> & Partial<Pick<Patch, 'remaining'>>;
+
+export function walkableGrid(size: number, at: HeightSampler, patches: Obstacles[], hall?: TownHallSite) {
   const half = size / 2,
     free = new Uint8Array(size * size).fill(1);
   for (let j = 0; j <= size; j++)
@@ -71,15 +75,44 @@ export function walkableGrid(size: number, at: HeightSampler, patches: Record<Pr
       if (i && j < size) free[k - 1] = 0;
       if (i < size && j < size) free[k] = 0;
     }
-  for (const patch of patches)
-    for (const kind of PROP_KINDS) {
-      const items = patch[kind];
-      for (let k = 0; k < items.length; k += 6) {
-        blockObstacle(free, size, kind, items[k], items[k + 2], items[k + 3]);
-      }
-    }
+  for (const patch of patches) blockPatch(free, size, patch);
   if (hall) blockHall(free, size, hall);
   return free;
+}
+
+function blockPatch(free: Uint8Array, size: number, patch: Obstacles) {
+  for (const kind of PROP_KINDS) {
+    const items = patch[kind];
+    for (let k = 0; k < items.length; k += 6) {
+      if (!staysAfterHarvest(kind) && patch.remaining?.[kind][k / 6] === 0) continue;
+      blockObstacle(free, size, kind, items[k], items[k + 2], items[k + 3]);
+    }
+  }
+}
+
+// При исчезновении валуна или залежи проверяем сушу и соседние препятствия.
+// Только открываем проходы, поэтому уже выданные маршруты остаются допустимыми.
+export function clearDeposit(
+  grid: NavigationGrid & { step: number; patches: Patch[]; hall?: TownHallSite },
+  at: HeightSampler, patch: Patch, kind: PropKind, index: number
+): void {
+  if (staysAfterHarvest(kind) || patch.remaining[kind][index]) return;
+  const { size, free, hall, patches, step } = grid;
+  const items = patch[kind], k = index * 6;
+  const x = items[k], z = items[k + 2], radius = obstacleRadius(kind, items[k + 3]);
+  const half = size / 2;
+  for (let j = Math.max(-half, Math.floor(z - radius)); j <= z + radius && j < half; j++)
+    for (let i = Math.max(-half, Math.floor(x - radius)); i <= x + radius && i < half; i++) {
+      if ((i + .5 - x) ** 2 + (j + .5 - z) ** 2 > radius ** 2) continue;
+      if (hall && hallClearance(hall, i + .5, j + .5) < .74) continue;
+      if (Math.min(at(i, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1)) > .02)
+        free[(j + half) * size + i + half] = 1;
+    }
+  const span = TILE * step;
+  for (const other of patches) {
+    if (Math.abs(other.x - patch.x) <= span && Math.abs(other.z - patch.z) <= span)
+      blockPatch(free, size, other);
+  }
 }
 
 export function blockObstacle(free: Uint8Array, size: number, kind: PropKind, x: number, z: number, scale: number) {
@@ -132,61 +165,68 @@ function passesWorker(a: PointXZ, b: PointXZ, p: PointXZ) {
 }
 
 export function findPath(
-  { size, free }: NavigationGrid,
+  grid: NavigationGrid,
   from: PointXZ,
   to: PointXZ,
   others: PointXZ[] = []
 ): PointXZ[] | null {
+  return pathsFrom(grid, from, others)(to);
+}
+
+// Один обход для всех сторон источника, в том числе если он на другом берегу.
+// Повторно используем очередь только в пределах одного выбора цели.
+export function pathsFrom({ size, free }: NavigationGrid, origin: PointXZ, others: PointXZ[]) {
   const half = size / 2;
   const cell = (p: PointXZ) => (Math.floor(p.z) + half) * size + Math.floor(p.x) + half;
   const center = (k: number) => ({ x: (k % size) - half + 0.5, z: Math.floor(k / size) - half + 0.5 });
-  const start = cell(from),
-    goal = cell(to);
-  if (Math.abs(to.x) >= half || Math.abs(to.z) >= half || !free[goal]) return null;
-  if (others.some((p) => Math.hypot(p.x - to.x, p.z - to.z) < 0.64)) return null;
+  const start = cell(origin);
   const visible = (a: PointXZ, b: PointXZ) =>
     clear(a, b, size, free) && !others.some((p) => passesWorker(a, b, p));
-  if (visible(from, to)) return [to];
-
-  // Only allocate search buffers on a detour. The coast is always blocked.
-  const parent = new Int32Array(free.length),
-    queue = new Int32Array(free.length);
-  // Occupied squares are temporary. Never edit the map's walkability mask.
-  for (const p of others) {
-    const k = cell(p);
-    for (let i = -1; i <= 1; i++)
-      for (let j = -1; j <= 1; j++) {
-        const n = k + i + j * size,
-          c = center(n);
-        if (n !== goal && Math.hypot(c.x - p.x, c.z - p.z) < 0.86) parent[n] = -1;
-      }
-  }
-  let tail = 1;
-  queue[0] = parent[start] = start;
+  let parent: Int32Array, queue: Int32Array;
+  let head = 0, tail = 0;
   const offsets = [1, -1, size, -size];
-  for (let head = 0; head < tail && !parent[goal]; head++) {
-    const k = queue[head];
-    for (const delta of offsets) {
-      const next = k + delta;
-      if (free[next] && !parent[next]) {
-        parent[next] = k;
-        queue[tail++] = next;
+  return (to: PointXZ): PointXZ[] | null => {
+    const goal = cell(to);
+    if (Math.abs(to.x) >= half || Math.abs(to.z) >= half || !free[goal]) return null;
+    if (others.some((p) => Math.hypot(p.x - to.x, p.z - to.z) < 0.64)) return null;
+    if (visible(origin, to)) return [to];
+    if (!tail) {
+      parent = new Int32Array(free.length);
+      queue = new Int32Array(free.length);
+      for (const p of others) {
+        const k = cell(p);
+        for (let i = -1; i <= 1; i++)
+          for (let j = -1; j <= 1; j++) {
+            const n = k + i + j * size, c = center(n);
+            if (n !== goal && Math.hypot(c.x - p.x, c.z - p.z) < 0.86) parent[n] = -1;
+          }
+      }
+      queue[tail++] = parent[start] = start;
+    }
+    while (head < tail && !parent[goal]) {
+      const k = queue[head++];
+      for (const delta of offsets) {
+        const next = k + delta;
+        if (free[next] && !parent[next]) {
+          parent[next] = k;
+          queue[tail++] = next;
+        }
       }
     }
-  }
-  if (!parent[goal]) return null;
-  // Pull the path taut, keeping the exact click instead of snapping to a grid.
-  const back = [to, center(goal)];
-  for (let k = parent[goal]; k !== start; k = parent[k]) back.push(center(k));
-  back.push(center(start));
-  const path = [];
-  while (back.length) {
-    let i = 0;
-    while (i < back.length && !visible(from, back[i])) i++;
-    if (i === back.length) return null;
-    from = back[i];
-    path.push(from);
-    back.length = i;
-  }
-  return path;
+    if (parent[goal] <= 0) return null;
+    const back = [to, center(goal)];
+    for (let k = parent[goal]; k !== start; k = parent[k]) back.push(center(k));
+    back.push(center(start));
+    const path = [];
+    let from = origin;
+    while (back.length) {
+      let i = 0;
+      while (i < back.length && !visible(from, back[i])) i++;
+      if (i === back.length) return null;
+      from = back[i];
+      path.push(from);
+      back.length = i;
+    }
+    return path;
+  };
 }

@@ -2,8 +2,8 @@ import * as T from 'three';
 import { randomGenerator, TILE } from '../terrain/Terrain';
 import { landscapeMaterial, type SharedUniforms } from './Materials';
 import { partyRadius } from '../units/Roster';
-import { pickProp, type PropBatch } from '../interaction/PropPicking';
-import { isTree } from '../terrain/Resources';
+import { pickProp, type PropBatch, type PropHit } from '../interaction/PropPicking';
+import { isTree, staysAfterHarvest } from '../terrain/Resources';
 import { hallClearance } from '../terrain/TownHall';
 import { getContext2D } from './Canvas2D';
 import { PROP_KINDS, type Environment, type HeightSampler, type PropKind } from '../terrain/TerrainTypes';
@@ -204,6 +204,31 @@ function rockGeometry(lod: number) {
   return geo;
 }
 
+function stumpGeometry() {
+  const geo = new T.CylinderGeometry(.17, .21, .46, 11).translate(0, .35, 0);
+  const color = new T.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3);
+  const bark = new T.Color('#69442c'), cut = new T.Color('#dba963');
+  for (let i = 0; i < color.count; i++) {
+    const c = geo.attributes.normal.getY(i) > .5 ? cut : bark;
+    color.setXYZ(i, c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', color);
+  return geo;
+}
+
+// В обеих версиях BerryBush красные ягоды и чашелистики имеют
+// собственные треугольники. Сохраняем ветки и листву исходной модели.
+function pickedBush(source: T.BufferGeometry) {
+  const geo = source.clone(), color = geo.attributes.color;
+  const triangles = geo.index!.array, keep = [];
+  for (let i = 0; i < triangles.length; i += 3) {
+    const v = triangles[i];
+    if (color.getX(v) > 3 * color.getY(v)) continue;
+    keep.push(v, triangles[i + 1], triangles[i + 2]);
+  }
+  return geo.setIndex(keep);
+}
+
 const propVertex = `
   wPos=(instanceMatrix*vec4(position,1.)).xyz;
   vec2 foot=instanceMatrix[3].xz;
@@ -236,9 +261,9 @@ const propVaryings = `
   }
 `;
 
-function plantMaterial(uniforms: SharedUniforms, texture: T.Texture, kind: Plant) {
+function plantMaterial(uniforms: SharedUniforms, texture: T.Texture, kind: Plant, worker: T.Vector3) {
   const mat = landscapeMaterial(
-    { ...uniforms, foliage: { value: texture } },
+    { ...uniforms, foliage: { value: texture }, worker: { value: worker } },
     propVertex,
     `
     bool solid=vTex.y<0.;
@@ -250,6 +275,16 @@ function plantMaterial(uniforms: SharedUniforms, texture: T.Texture, kind: Plant
     #else
       if(!solid && leaf.a<.23) discard;
       float alpha=solid ? 1. : smoothstep(.19,.62,leaf.a);
+      // Прореживаем только ветви перед выбранным работником. Ствол и тени остаются.
+      if(!solid && worker.y>0. && cameraPosition.y>0.) {
+        vec3 sight=worker-cameraPosition;
+        vec3 point=wPos-cameraPosition;
+        float t=dot(point,sight)/dot(sight,sight);
+        if(t>0. && t<1.) {
+          alpha*=smoothstep(1.,1.62,length(point-sight*t)/t);
+          if(alpha<.09) discard;
+        }
+      }
     #endif
     vec3 n=normalize(wNormal);
     vec3 color=bark ? vec3(.34,.254,.178) : tint*mix(.65,1.45,solid ? .62 : leaf.g);
@@ -260,7 +295,7 @@ function plantMaterial(uniforms: SharedUniforms, texture: T.Texture, kind: Plant
     if(!bark)c+=color*(.064+.084*sun);
     gl_FragColor=vec4(atmosphere(highlight(c,n)),alpha);
   `,
-    propVaryings
+    propVaryings + 'uniform vec3 worker;'
   );
   mat.side = T.DoubleSide;
   mat.alphaToCoverage = true;
@@ -309,6 +344,7 @@ function resourceMaterial(uniforms: SharedUniforms, mineral: boolean) {
 }
 
 export class Foliage {
+  public readonly worker = new T.Vector3();
   private readonly batches: Batch[] = [];
   private readonly resources: (T.Material | T.Texture | T.BufferGeometry)[] = [];
   private readonly transform = new T.Object3D();
@@ -317,6 +353,9 @@ export class Foliage {
   private readonly at: HeightSampler;
   private readonly env: Environment;
   private readonly grass: T.InstancedMesh;
+  private readonly bush: T.ShaderMaterial;
+  private stump?: T.BufferGeometry;
+  private picked?: T.BufferGeometry[];
   private oldX?: number;
   private oldZ?: number;
 
@@ -325,7 +364,7 @@ export class Foliage {
     this.env = env;
     this.span = TILE * env.step;
     const { batches, resources, span } = this;
-    const bush = resourceMaterial(uniforms, false);
+    const bush = this.bush = resourceMaterial(uniforms, false);
     const mineral = resourceMaterial(uniforms, true);
     resources.push(bush, mineral);
     for (const kind of PROP_KINDS) {
@@ -341,7 +380,7 @@ export class Foliage {
         const texture = foliageTexture(kind);
         const canvas = texture.image as OffscreenCanvas;
         mask = getContext2D(canvas).getImageData(0, 0, canvas.width, canvas.height);
-        material = plantMaterial(uniforms, texture, kind);
+        material = plantMaterial(uniforms, texture, kind, this.worker);
         geometries = [0, 1, 2].map((lod) => plantGeometry(kind, lod));
         depth = new T.MeshDepthMaterial({
           depthPacking: T.RGBADepthPacking,
@@ -388,7 +427,7 @@ export class Foliage {
     // Буфер травы перемещается вместе с камерой.
     const texture = foliageTexture('grass');
     const blades = plantGeometry('grass', 0);
-    const material = plantMaterial(uniforms, texture, 'grass');
+    const material = plantMaterial(uniforms, texture, 'grass', this.worker);
     const grass = new T.InstancedMesh(blades, material, 24000);
     this.grass = grass;
     // Создаём буфер цвета даже для участков без травы.
@@ -443,6 +482,40 @@ export class Foliage {
     }
   }
 
+  public deplete({ patch, kind, index }: PropHit): void {
+    const original = this.batches.find(b => b.patch === patch && b.kind === kind && !b.indices)!;
+    const { mesh } = original;
+    // Убираем ровно один экземпляр без сдвига индексов остальных поручений.
+    mesh.setMatrixAt(index, new T.Matrix4().makeScale(0, 0, 0));
+    mesh.instanceMatrix.needsUpdate = true;
+    if (!staysAfterHarvest(kind)) return;
+    let batch = this.batches.find(b => b.patch === patch && b.kind === kind && b.indices);
+    if (!batch) {
+      if (kind === 'berry' && !this.picked) {
+        this.picked = original.geometries.map(pickedBush);
+        this.resources.push(...this.picked);
+      } else if (isTree(kind) && !this.stump) {
+        this.stump = stumpGeometry();
+        this.resources.push(this.stump);
+      }
+      const geometries = kind === 'berry' ? this.picked! : [this.stump!, this.stump!];
+      const remains = new T.InstancedMesh(geometries[0], this.bush, mesh.count);
+      remains.count = 0;
+      remains.visible = mesh.visible;
+      remains.castShadow = remains.receiveShadow = true;
+      batch = { mesh: remains, geometries, x: original.x, z: original.z, kind, patch, indices: [] };
+      this.batches.push(batch);
+      mesh.parent!.add(remains);
+    }
+    const items = patch[kind], i = index * 6;
+    const scale = kind === 'berry' ? items[i + 3] : .72 + items[i + 3] * .04;
+    const remains = batch.mesh;
+    batch.indices!.push(index);
+    this.place(remains, remains.count++, 'berry', items[i], items[i + 1], items[i + 2], scale, items[i + 4], items[i + 5]);
+    remains.instanceMatrix.needsUpdate = remains.instanceColor!.needsUpdate = true;
+    remains.computeBoundingSphere();
+  }
+
   private groundCover(focus: T.Vector3, distance: number): void {
     const { grass, at, env: { start, hall } } = this;
     const clearingRadiusSq = (partyRadius + 0.8) ** 2;
@@ -488,14 +561,14 @@ export class Foliage {
   }
 
   public pick(caster: T.Raycaster, limit: number) {
-    return pickProp(caster, this.batches, limit);
+    return pickProp(caster, this.batches, limit, this.worker.y > 0 ? this.worker : undefined);
   }
 
   public update(camera: T.Camera, focus: T.Vector3, distance: number, air: number): void {
     const { batches, span } = this;
     this.groundCover(focus, distance);
-    for (const { mesh, geometries, x, z, kind } of batches) {
-      const tree = isTree(kind);
+    for (const { mesh, geometries, x, z, kind, indices } of batches) {
+      const tree = !indices && isTree(kind);
       const d = Math.hypot(x - camera.position.x, z - camera.position.z, camera.position.y) - span * 0.72;
       mesh.visible = (d - distance * 0.64) * air < 693 && (tree || d < 298);
       if (!mesh.visible) continue;

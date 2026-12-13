@@ -4,7 +4,7 @@ import type { PropKind, SourceInfo } from '@/threeApp/terrain/TerrainTypes';
 import icons from './resources.svg?raw';
 import './resources.css';
 
-const info = {
+export const info = {
   food: ['Еда', 'Общий запас продовольствия для жителей поселения.'],
   wood: ['Древесина', 'Материал для домов, мостов и других построек.'],
   stone: ['Камень', 'Материал для фундаментов, дорог и стен.'],
@@ -34,7 +34,7 @@ export function showSource(card: HTMLElement, source: SourceInfo | null, hallPla
   if (hallPlaces !== undefined) {
     card.querySelector('use')!.setAttribute('href', '#res-hall');
     card.querySelector('#source-name')!.textContent = 'Ратуша';
-    card.querySelector('#source-type')!.textContent = 'Центр поселения';
+    card.querySelector('#source-type')!.textContent = 'Принимает груз';
     card.querySelector('#source-left')!.textContent = `Жилых мест · ${hallPlaces}`;
     return;
   }
@@ -42,9 +42,11 @@ export function showSource(card: HTMLElement, source: SourceInfo | null, hallPla
   const { kind, remaining, capacity } = source;
   const resource = sourceResource[kind];
   card.querySelector('use')!.setAttribute('href', '#res-' + resource);
-  card.querySelector('#source-name')!.textContent = sourceNames[kind];
+  card.querySelector('#source-name')!.textContent =
+    !remaining && resource === 'wood' ? 'Пень' : sourceNames[kind];
   card.querySelector('#source-type')!.textContent = info[resource][0];
-  card.querySelector('#source-left')!.textContent = `Осталось ${numbers.format(remaining)} из ${numbers.format(capacity)}`;
+  card.querySelector('#source-left')!.textContent = remaining
+    ? `Осталось ${numbers.format(remaining)} из ${numbers.format(capacity)}` : 'Запас исчерпан';
   bar.max = capacity;
   bar.value = remaining;
 }

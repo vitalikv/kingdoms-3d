@@ -1,4 +1,7 @@
 import { professions, type UnitInfo } from '@/core/Residents';
+import type { WorkerToMainMsg } from '@/threeApp/worker/WorkerTypes';
+import type { ResourceKind } from '@/core/ResourceManager';
+import { info } from './ResourceBar';
 import Boris from '@/assets/portraits/Woodcutter.webp?inline';
 import Daria from '@/assets/portraits/Farmer.webp?inline';
 import Prokhor from '@/assets/portraits/Miner.webp?inline';
@@ -9,12 +12,38 @@ import './unit.css';
 const portraits = { Boris, Daria, Prokhor, Yaroslav, Ratmir } satisfies Record<UnitInfo['portrait'], string>;
 const years = new Intl.NumberFormat('ru-RU', { style: 'unit', unit: 'year', unitDisplay: 'long' });
 
-export function showUnit(
-  card: HTMLElement, unit: UnitInfo | null, order: string, portrait?: Uint8ClampedArray<ArrayBuffer> | null
-): void {
+const verbs: Record<ResourceKind, string> = {
+  food: 'Собирает ягоды', wood: 'Рубит дерево', stone: 'Добывает камень',
+  clay: 'Добывает глину', ironOre: 'Добывает руду', gold: 'Добывает золото',
+};
+
+type Order = Extract<WorkerToMainMsg, { type: 'order' }>;
+
+function activity({ work, state }: Order, hint: string): string {
+  if (!work || state === 'blocked' || state === 'empty') return hint;
+  switch (work.stage) {
+    case 'approach': return 'Идёт к источнику';
+    case 'working': return verbs[work.resource!] + (work.specialist ? ' · +50%' : '');
+    case 'delivery': return 'Несёт груз в ратушу';
+    case 'unreachable': return work.amount ? 'Нет пути к ратуше' : 'Нет пути к источнику';
+    case 'finished': return 'Поблизости больше нет ресурсов этого вида';
+    default: return work.amount && state === 'idle' ? 'Укажите ратушу для разгрузки' : hint;
+  }
+}
+
+export function showUnit(card: HTMLElement, message: Order, hint: string): void {
+  const { unit, portrait, work } = message;
   card.hidden = !unit;
   if (!unit) return;
-  card.querySelector('#order')!.textContent = order;
+  card.querySelector('#activity')!.textContent = activity(message, hint);
+  const cargo = card.querySelector<HTMLElement>('#cargo')!;
+  cargo.hidden = !work?.resource;
+  if (work?.resource) {
+    cargo.querySelector('use')!.setAttribute('href', '#res-' + work.resource);
+    cargo.querySelector('b')!.textContent = `${work.amount} / ${work.capacity}`;
+    cargo.title = `Груз · ${info[work.resource][0]} · ${work.amount} из ${work.capacity}`;
+    cargo.setAttribute('aria-label', cargo.title);
+  }
   if (portrait !== undefined) {
     const image = card.querySelector('img')!;
     const preview = card.querySelector('canvas')!;

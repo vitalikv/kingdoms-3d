@@ -1,4 +1,4 @@
-import { Raycaster, type InstancedMesh, type Intersection } from 'three';
+import { Raycaster, type InstancedMesh, type Intersection, type Vector3 } from 'three';
 import type { Patch, PropKind } from '../terrain/TerrainTypes.ts';
 
 export interface PropBatch {
@@ -6,12 +6,17 @@ export interface PropBatch {
   patch: Patch;
   kind: PropKind;
   mask?: ImageData;
+  indices?: number[];
 }
 
 export interface PropHit {
   patch: Patch;
   kind: PropKind;
   index: number;
+}
+
+export function sameProp(a: PropHit | undefined, b: PropHit): boolean {
+  return a?.patch === b.patch && a.kind === b.kind && a.index === b.index;
 }
 
 // Ветки и листья рисуются на прозрачных плоскостях. Отрицательная V обозначает
@@ -24,19 +29,24 @@ function solid(hit: Intersection, mask?: ImageData): boolean {
   return mask.data[(y * mask.width + x) * 4 + 3] >= 59;
 }
 
-export function pickProp({ ray, near, far }: Raycaster, batches: PropBatch[], limit: number): PropHit | null {
+export function pickProp({ ray, near, far }: Raycaster, batches: PropBatch[], limit: number, worker?: Vector3): PropHit | null {
   let closest: PropHit | null = null;
   const hits: Intersection[] = [];
   const caster = new Raycaster(ray.origin, ray.direction, near, Math.min(far, limit));
-  for (const { mesh, patch, kind, mask } of batches) {
+  // Ветки между камерой и работающим жителем скрывает plantMaterial.
+  const cut = worker && ray.distanceSqToPoint(worker) < 1 ? ray.origin.distanceTo(worker) : 0;
+  for (const { mesh, patch, kind, mask, indices } of batches) {
     if (!mesh.visible) continue;
     const bounds = mesh.boundingSphere;
     if (bounds && ray.origin.distanceTo(bounds.center) > caster.far + bounds.radius) continue;
     hits.length = 0;
     caster.intersectObject(mesh, false, hits);
-    const hit = hits.find((item) => solid(item, mask));
+    const hit = hits.find(item => {
+      if (mask && item.uv && item.uv.y >= 0 && item.distance < cut) return false;
+      return solid(item, mask);
+    });
     if (!hit || hit.instanceId === undefined) continue;
-    closest = { patch, kind, index: hit.instanceId };
+    closest = { patch, kind, index: indices?.[hit.instanceId] ?? hit.instanceId };
     caster.far = hit.distance;
   }
   return closest;

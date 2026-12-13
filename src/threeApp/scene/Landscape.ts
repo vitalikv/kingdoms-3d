@@ -3,10 +3,10 @@ import type { Wardrobe } from '../units/Wardrobe';
 import { HallPlacement } from '../terrain/Placement';
 import { terrainHit } from '../terrain/Navigation';
 import { sampler, smooth } from '../terrain/Terrain';
-import type { Environment, HeightSampler, SourceInfo } from '../terrain/TerrainTypes';
-import { obstacleRadius, sourceInfo } from '../terrain/Resources';
+import type { Environment, HeightSampler, Patch, SourceInfo } from '../terrain/TerrainTypes';
+import { isTree, obstacleRadius, sourceInfo, staysAfterHarvest } from '../terrain/Resources';
 import type { ClickAction } from '../interaction/InputManager';
-import type { PropHit } from '../interaction/PropPicking';
+import { sameProp, type PropHit } from '../interaction/PropPicking';
 import { hallMaterial, workerMaterial, sharedUniforms, type SharedUniforms, type Textures } from './Materials';
 import { Foliage } from './Foliage';
 import { TerrainTiles } from './TerrainTiles';
@@ -19,6 +19,7 @@ export class Landscape {
   public readonly at: HeightSampler;
   public readonly party: Party;
   public readonly distant?: DistantUnits;
+  public onTreeCut?: (patch: Patch) => void;
   private draft?: { model: T.Object3D; placement: HallPlacement };
   private previewDepth?: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
   private inspected: PropHit | 'hall' | null = null;
@@ -54,6 +55,13 @@ export class Landscape {
     this.root.add(this.hall);
     this.vegetation = new Foliage(this.root, env, this.uniforms, this.at, scenery);
     this.party = new Party(env, this.at, wardrobe, workerMaterial(this.uniforms), this.uniforms, extra, !!lod);
+    this.party.gathering.onDepleted = target => {
+      this.vegetation.deplete(target);
+      if (isTree(target.kind)) this.onTreeCut?.(target.patch);
+      const active = this.inspected;
+      if (active && active !== 'hall' && !staysAfterHarvest(target.kind) && sameProp(active, target))
+        this.sourceMarker.set(0, 0, 0);
+    };
     if (lod) this.distant = new DistantUnits(this.party, wardrobe, this.uniforms, lod);
     this.root.add(this.party.root);
   }
@@ -134,22 +142,22 @@ export class Landscape {
     const [building] = caster.intersectObject(this.hall, false);
     return this.party.click(caster, action, (limit) => {
       const visibleHall = !!building && building.distance <= limit;
-      const hit = this.vegetation.pick(caster, visibleHall ? building.distance : limit);
+      return this.vegetation.pick(caster, visibleHall ? building.distance : limit) ?? (visibleHall ? 'hall' : null);
+    }, hit => {
       const prev = this.inspected;
       this.sourceMarker.set(0, 0, 0);
-      if (hit) {
-        const same = prev && prev !== 'hall' && prev.patch === hit.patch && prev.kind === hit.kind && prev.index === hit.index;
+      if (hit && hit !== 'hall') {
+        const same = prev && prev !== 'hall' && sameProp(prev, hit);
         this.inspected = same ? null : hit;
         if (!same) {
           const items = hit.patch[hit.kind], i = hit.index * 6;
           this.sourceMarker.set(items[i], items[i + 2], obstacleRadius(hit.kind, items[i + 3]));
         }
       } else {
-        this.inspected = visibleHall && prev !== 'hall' ? 'hall' : null;
+        this.inspected = hit === 'hall' && prev !== 'hall' ? 'hall' : null;
       }
       this.hall.material.uniforms.selected.value = this.hallSelected;
-      return !!hit || visibleHall;
-    }, building && { distance: building.distance, point: this.env.hall.entrance });
+    });
   }
 
   public reflect(renderer: T.WebGLRenderer, scene: T.Scene): void {
@@ -167,6 +175,12 @@ export class Landscape {
 
   public animate(t: number): void {
     this.uniforms.clock.value = t;
+    const { selected } = this.party;
+    const focus = this.vegetation.worker;
+    if (selected?.work) {
+      focus.copy(selected.position);
+      focus.y += 1.1;
+    } else focus.set(0, 0, 0);
   }
 
   public update(

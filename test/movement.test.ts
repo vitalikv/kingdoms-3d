@@ -59,7 +59,10 @@ async function setupParty(names: UnitName[] = ['Archer', 'Woodcutter', 'Farmer',
     const x = (i - 2) * 2;
     return { name, x, y: at(x, 0), z: 0 };
   });
-  const env = { size: 16, step: 1, free: walkableGrid(16, at, []), start: { workers, yaw: 0 } };
+  const env = {
+    size: 16, step: 1, free: walkableGrid(16, at, []), start: { workers, yaw: 0 }, patches: [],
+    hall: { x: 1, y: 2, z: -3.7, yaw: 0, entrance: { x: 1, z: 2 } },
+  };
   const uniforms = { selection: { value: new T.Vector3() }, destination: { value: new T.Vector3() } };
   const party = new Party(env, at, new Wardrobe(models), new T.MeshBasicMaterial({ side: T.DoubleSide }), uniforms);
   const click = (x: number, z: number, action: ClickAction = 'tap') => {
@@ -191,10 +194,10 @@ test('приказ по видимой ратуше ведёт ко входу, 
   const { party, click } = await setupParty();
   click(0, 0, 'select');
   const ray = new T.Raycaster(new T.Vector3(0, 7, 4), new T.Vector3(0, -1, 0));
-  const point = { x: 1, z: 2 };
-  party.click(ray, 'command', undefined, { distance: 3, point });
-  assert.deepEqual(party.selected!.path.at(-1), point);
-  party.click(ray, 'command', undefined, { distance: 6, point });
+  const hall = (distance: number) => (limit: number) => distance <= limit ? 'hall' as const : null;
+  party.click(ray, 'command', hall(3));
+  assert.deepEqual(party.selected!.path.at(-1), { x: 1, z: 2 });
+  party.click(ray, 'command', hall(6));
   assert.deepEqual(party.selected!.path.at(-1), { x: 0, z: 4 });
   party.dispose();
 });
@@ -274,19 +277,19 @@ test('one selected worker can be redirected, walks on the terrain and returns to
   party.dispose();
 });
 
-test('ЛКМ и касание переключают выбор с работника на объект, сохраняя маршрут', async () => {
+test('ЛКМ открывает осмотр без отмены маршрута, касание без выделения тоже открывает осмотр', async () => {
   const { party, click, uniforms } = await setupParty();
   const ray = new T.Raycaster(new T.Vector3(2, 7, 0), new T.Vector3(0, -1, 0));
   for (const action of ['select', 'tap'] as const) {
     click(0, 0, action);
     const worker = party.selected!;
     click(0, 3, action === 'select' ? 'command' : 'tap');
+    if (action === 'tap') party.deselect();
     let inspected = false;
     party.click(ray, action, (limit) => {
       assert.ok(limit > 0 && limit < 4, 'луч ограничен персонажем перед точкой на земле');
-      inspected = true;
-      return true;
-    });
+      return 'hall';
+    }, target => { inspected = target === 'hall'; });
     assert.ok(inspected);
     assert.equal(party.selected, null);
     assert.deepEqual(worker.path.at(-1), { x: 0, z: 3 });

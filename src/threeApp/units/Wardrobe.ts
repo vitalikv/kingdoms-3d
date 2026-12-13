@@ -1,8 +1,10 @@
 import * as T from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { visibleParts, type Appearance } from '../../core/Appearance.ts';
-import type { Body } from '../../core/ItemCatalog.ts';
+import { itemCatalog, type Body } from '../../core/ItemCatalog.ts';
+import type { ResourceKind } from '../../core/ResourceManager.ts';
 import type { Resident } from '../../core/Residents.ts';
+import { fitTool, workClip, type WorkAction } from './WorkAnimation.ts';
 
 export interface Motion {
   clip: T.AnimationClip;
@@ -15,6 +17,7 @@ export interface Look {
   appearance: Appearance;
   parts: string[];
   motion: Motion;
+  work?: WorkAction;
 }
 
 interface Outfit extends Look {
@@ -37,7 +40,7 @@ export interface DressedModel {
 }
 
 // The game export shares one skin per body, with all vertices in the rig's local space.
-function combine(parts: T.SkinnedMesh[], appearance: Appearance): T.BufferGeometry {
+function combine(parts: T.SkinnedMesh[], appearance: Appearance, skin: T.Skeleton, work?: WorkAction): T.BufferGeometry {
   let vertices = 0, indices = 0;
   for (const { geometry } of parts) {
     vertices += geometry.attributes.position.count;
@@ -50,9 +53,15 @@ function combine(parts: T.SkinnedMesh[], appearance: Appearance): T.BufferGeomet
   const index = vertices < 65535 ? new Uint16Array(indices) : new Uint32Array(indices);
   const paint = new T.Color();
   let first = 0, offset = 0;
-  for (const { geometry, userData } of parts) {
+  for (const part of parts) {
+    const { geometry, userData } = part;
     const a = geometry.attributes;
-    position.set(a.position.array, first * 3);
+    if (work && work !== 'pick' && (userData.slot === 'GripL' || userData.slot === 'PropL')) {
+      const transform = fitTool(part, appearance.body, skin, work);
+      const p = new T.Vector3();
+      for (let i = 0; i < a.position.count; i++)
+        p.fromBufferAttribute(a.position, i).applyMatrix4(transform).toArray(position, (first + i) * 3);
+    } else position.set(a.position.array, first * 3);
     joints.set(a.skinIndex.array, first * 4);
     weights.set(a.skinWeight.array, first * 4);
     const hair = ['Hair', 'UnderHat', 'Beard'].includes(userData.slot);
@@ -149,25 +158,33 @@ export class Wardrobe {
     this.available = new Set(this.parts.keys());
   }
 
-  public describe(resident: Resident): Look {
+  public describe(resident: Resident, resource?: ResourceKind): Look {
     const { appearance, inventory } = resident;
-    const keys = visibleParts(appearance, inventory.equipment);
-    const key = [appearance.body, appearance.skinTone, appearance.hairTone, ...keys].join('|');
+    const work = !resource ? undefined : resource === 'food' ? 'pick' : resource === 'wood' ? 'chop' : 'mine';
+    const { handL, handR, ...freeHands } = inventory.equipment;
+    let keys = visibleParts(appearance, work ? freeHands : inventory.equipment);
+    if (work && work !== 'pick') {
+      const tool = itemCatalog[work === 'chop' ? 'axe' : 'pickaxe'].variants.M![0];
+      keys = keys.filter(name => !['PalmL', 'GloveL', 'GripL'].includes(this.parts.get(name)!.userData.slot));
+      keys.push(tool.mesh, tool.grip!);
+    }
+    const key = [appearance.body, appearance.skinTone, appearance.hairTone, ...keys].join('|') + (work ? '|' + work : '');
     const parts = keys.map((name) => this.parts.get(name)!);
     const grips = parts.filter((part) => part.userData.slot.startsWith('Grip'));
     const clip = appearance.body === 'M' ? 'TrousersWalk'
       : inventory.equipment.bottom?.definitionId === 'blueSkirt' ? 'SkirtWalk' : 'FemaleWalk';
-    const poseKey = [clip, ...grips.map((part) => part.name)].join('|');
+    const poseKey = work ? appearance.body + work : [clip, ...grips.map((part) => part.name)].join('|');
     let walk = this.motions.get(poseKey);
     if (!walk) {
       const source = T.AnimationClip.findByName(this.clips, clip);
       if (!source) throw new Error('Не найдена анимация ' + clip);
-      walk = motion(source, this.skins.get(appearance.body)!, grips);
+      const skin = this.skins.get(appearance.body)!;
+      walk = work ? { clip: workClip(appearance.body, skin, work), arms: new Map() } : motion(source, skin, grips);
       this.motions.set(poseKey, walk);
     }
     const bust = parts.filter((part) => portraitSlots.has(part.userData.slot)).map((part) => part.name);
     const portraitKey = [appearance.skinTone, appearance.hairTone, ...bust].join('|');
-    return { key, portraitKey, parts: keys, appearance, motion: walk };
+    return { key, portraitKey, parts: keys, appearance, motion: walk, work };
   }
 
   private acquire(look: Look): Outfit {
@@ -179,7 +196,8 @@ export class Wardrobe {
       return cached;
     }
     const parts = look.parts.map(name => this.parts.get(name)!);
-    const outfit = { ...look, geometry: combine(parts, look.appearance), users: 1 };
+    const geometry = combine(parts, look.appearance, this.skins.get(look.appearance.body)!, look.work);
+    const outfit = { ...look, geometry, users: 1 };
     this.assemblies++;
     this.outfits.set(look.key, outfit);
     return outfit;

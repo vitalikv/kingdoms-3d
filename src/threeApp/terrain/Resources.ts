@@ -15,6 +15,11 @@ export function isTree(kind: PropKind) {
   return kind === 'pine' || kind === 'birch';
 }
 
+// Пень и опустевший куст по-прежнему занимают место.
+export function staysAfterHarvest(kind: PropKind): boolean {
+  return isTree(kind) || kind === 'berry';
+}
+
 export function obstacleRadius(kind: PropKind, scale: number) {
   const radius = isTree(kind) ? 0.66 + scale * 0.022 : (kind === 'berry' ? 0.8 * scale : scale) + 0.46;
   // Даже на углу сетки объект перекрывает хотя бы одну ячейку.

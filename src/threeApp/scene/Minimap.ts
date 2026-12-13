@@ -1,11 +1,12 @@
 import * as T from 'three';
-import { smooth } from '../terrain/Terrain';
-import type { Environment } from '../terrain/TerrainTypes';
+import { smooth, TILE } from '../terrain/Terrain';
+import type { Patch } from '../terrain/TerrainTypes';
 import type { Unit } from '../units/Party';
 import type { Landscape } from './Landscape';
 import { getContext2D } from './Canvas2D';
 
-function mapPreview({ values, field, cells, size, patches }: Environment) {
+function mapPreview(world: Landscape) {
+  const { values, field, cells, size, step, patches } = world.env;
   const side = 512;
   const canvas = new OffscreenCanvas(side, side);
   const ctx = getContext2D(canvas);
@@ -35,12 +36,30 @@ function mapPreview({ values, field, cells, size, patches }: Environment) {
     }
   ctx.putImageData(image, 0, 0);
   ctx.translate(side / 2, side / 2);
-  ctx.scale(side / size, side / size);
+  const scale = side / size, span = TILE * step;
+  ctx.scale(scale, scale);
   ctx.fillStyle = '#153c2bb0';
-  for (const p of patches)
-    for (const trees of [p.pine, p.birch]) {
-      for (let i = 0; i < trees.length; i += 6) ctx.fillRect(trees[i] - 1.5, trees[i + 2] - 1.5, 3, 3);
+  function drawTrees(patch: Patch) {
+    for (const kind of ['pine', 'birch'] as const) {
+      const trees = patch[kind];
+      for (let i = 0; i < trees.length; i += 6)
+        if (patch.remaining[kind][i / 6]) ctx.fillRect(trees[i] - 1.5, trees[i + 2] - 1.5, 3, 3);
     }
+  }
+  for (const patch of patches) drawTrees(patch);
+  world.onTreeCut = ({ x, z }) => {
+    // Восстанавливаем рельеф под участком с запасом на кроны соседних деревьев.
+    // 4 м соответствуют целому числу пикселей при любом размере карты.
+    const left = x - 4, top = z - 4, width = span + 8;
+    ctx.putImageData(image, 0, 0, (left + size / 2) * scale, (top + size / 2) * scale, width * scale, width * scale);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, width, width);
+    ctx.clip();
+    for (const patch of patches)
+      if (Math.abs(patch.x - x) <= span && Math.abs(patch.z - z) <= span) drawTrees(patch);
+    ctx.restore();
+  };
   return canvas;
 }
 
@@ -61,8 +80,8 @@ export class Minimap {
     this.ctx = getContext2D(canvas);
   }
 
-  public setMap(env: Environment): void {
-    this.preview = mapPreview(env);
+  public setMap(world: Landscape): void {
+    this.preview = mapPreview(world);
   }
 
   public draw(world: Landscape, camera: T.Camera, focus: T.Vector3): void {

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type { HeightSampler, PointXZ } from '../terrain/TerrainTypes.ts';
-import type { UnitId } from '../../core/Residents.ts';
+import type { Resident, UnitId } from '../../core/Residents.ts';
+import type { ResourceKind } from '../../core/ResourceManager.ts';
 import type { UnitName } from './Roster.ts';
 import type { DressedModel, Look, Wardrobe } from './Wardrobe.ts';
 
@@ -22,6 +23,8 @@ export class Unit {
   public yaw = 0;
   public phase = 0;
   public weight = 0;
+  public work?: ResourceKind;
+  private progress = 0;
   public path: PointXZ[] = [];
   public look: Look;
   public model?: DressedModel;
@@ -48,6 +51,21 @@ export class Unit {
     if (this.model) this.scene.wardrobe.dress(this.model, look);
   }
 
+  public setWork(resident: Resident, resource?: ResourceKind): void {
+    this.work = resource;
+    this.progress = this.weight = 0;
+    this.change(this.scene.wardrobe.describe(resident, resource));
+    this.sync();
+  }
+
+  public set workPhase(value: number) {
+    this.progress = value;
+    if (this.model) {
+      this.model.walk.time = value;
+      this.model.mixer.update(0);
+    }
+  }
+
   public detail(): DressedModel {
     if (!this.model) {
       this.model = this.scene.wardrobe.assemble(this.look, this.scene.paint);
@@ -70,8 +88,8 @@ export class Unit {
     const { rig, walk, mixer } = this.model;
     rig.position.copy(this.position);
     rig.rotation.y = this.yaw;
-    walk.time = this.phase * walk.getClip().duration;
-    walk.setEffectiveWeight(this.weight);
+    walk.time = this.work ? this.progress : this.phase * walk.getClip().duration;
+    walk.setEffectiveWeight(this.work ? 1 : this.weight);
     mixer.update(0);
     rig.updateMatrixWorld(true);
   }

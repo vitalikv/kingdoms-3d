@@ -3,13 +3,16 @@ import type { Wardrobe } from './Wardrobe.ts';
 import { Residents, type ResidentSeed, type UnitId } from '../../core/Residents.ts';
 import { startingResidents } from '../../core/StartingResidents.ts';
 import type { ClickAction } from '../interaction/InputManager';
+import type { PropHit } from '../interaction/PropPicking.ts';
+import { Gathering, type WorkMap } from './Gathering.ts';
 import { findPath, terrainHit } from '../terrain/Navigation.ts';
-import type { HeightSampler, NavigationGrid, PointXZ, StartingParty } from '../terrain/TerrainTypes.ts';
+import type { HeightSampler, PointXZ, StartingParty } from '../terrain/TerrainTypes.ts';
 import { roster, type UnitName } from './Roster.ts';
 import { Unit, type UnitScene } from './Unit.ts';
 export type { Unit } from './Unit.ts';
 
-type PartyMap = NavigationGrid & { step: number; start: Pick<StartingParty, 'workers' | 'yaw'> };
+type PartyMap = WorkMap & { start: Pick<StartingParty, 'workers' | 'yaw'> };
+type ObjectTarget = PropHit | 'hall' | null;
 type Markers = Record<'selection' | 'destination', T.IUniform<T.Vector3>>;
 
 export interface Spawn extends PointXZ {
@@ -24,6 +27,8 @@ export class Party {
   public readonly root = new T.Group();
   public readonly residents: Residents;
   public readonly units: Unit[] = [];
+  public readonly gathering: Gathering;
+  public rejection: 'blocked' | 'empty' = 'blocked';
   private readonly byId = new Map<UnitId, Unit>();
   private readonly scene: UnitScene;
   private readonly env: PartyMap;
@@ -39,8 +44,12 @@ export class Party {
     this.scene = { wardrobe, paint, root: this.root, castShadow: true };
     this.uniforms = uniforms;
     this.residents = new Residents(wardrobe.available);
+    this.gathering = new Gathering(env, at, this.residents, this.units);
     this.spawnInitialParty(extra, lazy);
-    this.residents.onAppearanceChange = (resident) => this.byId.get(resident.id)!.change(wardrobe.describe(resident));
+    this.residents.onAppearanceChange = (resident) => {
+      const unit = this.byId.get(resident.id)!;
+      unit.change(wardrobe.describe(resident, unit.work));
+    };
   }
 
   public spawnInitialParty(extra: Spawn[] = [], lazy = false): void {
@@ -133,22 +142,30 @@ export class Party {
   }
 
   public click(
-    caster: T.Raycaster, action: ClickAction, inspect?: (limit: number) => boolean,
-    destination?: { distance: number; point: PointXZ }
+    caster: T.Raycaster, action: ClickAction,
+    pickObject?: (limit: number) => ObjectTarget, inspect?: (target: ObjectTarget) => void
   ): boolean {
+    this.rejection = 'blocked';
+    if (action === 'command' && !this.selected) return true;
     const hit = terrainHit(caster.ray, this.env, this.at);
     const { origin, direction } = caster.ray;
     const limit = hit?.distance ?? (direction.y < 0 ? -origin.y / direction.y : Infinity);
-    if (action === 'command') return this.moveTo(destination && destination.distance < limit ? destination.point : hit);
-
-    const picked = this.pick(caster, limit + 0.02);
-    if (inspect?.(Math.min(limit, picked?.distance ?? Infinity))) {
-      this.current = null;
-    } else if (!picked && action === 'tap') {
-      return this.moveTo(hit);
-    } else {
-      this.current = picked && picked.unit !== this.selected ? picked.unit : null;
+    const picked = action === 'command' ? null : this.pick(caster, limit + 0.02);
+    const object = pickObject?.(Math.min(limit, picked?.distance ?? Infinity)) ?? null;
+    if (this.selected && action !== 'select') {
+      if (object) {
+        if (object !== 'hall' && !object.patch.remaining[object.kind][object.index]) {
+          this.rejection = 'empty';
+          return false;
+        }
+        const accepted = object === 'hall' ? this.gathering.deliver(this.selected) : this.gathering.assign(this.selected, object);
+        this.mark();
+        return accepted;
+      }
+      if (!picked) return this.moveTo(hit);
     }
+    inspect?.(object);
+    this.current = !object && picked && picked.unit !== this.selected ? picked.unit : null;
     this.mark();
     return true;
   }
@@ -160,6 +177,7 @@ export class Party {
     const others = this.units.filter((u) => u !== unit).map((u) => u.path.at(-1) ?? u.position);
     const path = findPath(this.env, unit.position, { x: hit.x, z: hit.z }, others);
     if (!path) return false;
+    this.gathering.interrupt(unit);
     unit.path = path;
     this.mark();
     return true;
@@ -168,6 +186,7 @@ export class Party {
   public update(dt: number, animate = true): boolean {
     let changed = false;
     for (const unit of this.units) if (unit.advance(dt, this.at, animate)) changed = true;
+    if (this.gathering.update(dt)) changed = true;
     if (changed) this.mark();
     return changed;
   }

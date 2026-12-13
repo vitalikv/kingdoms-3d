@@ -171,7 +171,7 @@ export class DistantUnits {
       const reflected = reflection && mirror.intersectsSphere(bounds);
       const casts = light && shadow.intersectsSphere(bounds);
       const depth = -(view[2] * p.x + view[6] * p.y + view[10] * p.z + view[14]);
-      if (unit === party.selected) unit.lod = 0;
+      if (unit === party.selected || (unit.work && (visible || reflected || casts))) unit.lod = 0;
       else if (visible) unit.lod = forced ?? detailLevel(scale / Math.max(0.1, depth), unit.lod);
       else unit.lod = reflected || casts ? 2 : null;
 

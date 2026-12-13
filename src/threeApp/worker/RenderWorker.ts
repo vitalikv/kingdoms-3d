@@ -12,6 +12,7 @@ import type { MainToWorkerMsg, WorkerToMainMsg, MapCursor, OrderState } from './
 import { standardTrial, type Trial } from '../../core/Benchmark';
 import { Patrols, settlement } from '../benchmark/SettlementScenario';
 import type { PerformanceMonitor } from '../benchmark/PerformanceMonitor';
+import { GameClock } from './GameClock';
 
 type Generation = Extract<MainToWorkerMsg, { type: 'generate' }>;
 
@@ -40,6 +41,8 @@ class RenderWorker {
   private portraitKey?: string;
   private time = 0;
   private lastFrame = 0;
+  private clock = new GameClock();
+  private clockTimer?: number;
   private blockedTimer?: number;
   private order?: Extract<WorkerToMainMsg, { type: 'order' }>;
   private lastPlacement?: Extract<WorkerToMainMsg, { type: 'placement' }>;
@@ -75,12 +78,14 @@ class RenderWorker {
         this.view.reset(msg.enabled);
         break;
       case 'mode':
+        this.pauseGame();
         this.statistics.reset();
         this.clearInput();
         this.world?.deselect();
         this.updateOrder(false);
         this.lastPlacement = undefined;
         this.view.setViewport(msg.viewport, msg.playing);
+        if (msg.playing) this.startGame();
         if (this.trial) this.monitor?.reset(this.trial);
         break;
       case 'blur':
@@ -119,6 +124,7 @@ class RenderWorker {
             this.statistics.reset();
             if (restart) {
               this.world.deselect();
+              for (const unit of this.world.party.units) this.world.party.gathering.interrupt(unit);
               this.patrols.reset(msg.trial.omit === 'units' ? 0 : msg.trial.walking);
               this.renderer.setDiagnostic(msg.trial.omit);
               this.updateOrder(false);
@@ -190,8 +196,10 @@ class RenderWorker {
               this.view.chooseSite(msg.x, msg.y);
             } else if (action !== 'move') {
               if (this.trial?.omit === 'units') return;
+              if (this.advanceGame()) this.appearanceChanged = true;
               const accepted = this.world.click(this.view.rayAt(msg.x, msg.y), action);
               this.updateOrder(!accepted);
+              if (accepted && action !== 'select') this.startGame();
             }
             break;
           }
@@ -213,6 +221,7 @@ class RenderWorker {
   }
 
   private generate(request: Generation): void {
+    this.pauseGame();
     this.clearInput();
     this.statistics.reset();
     this.pending = request;
@@ -252,6 +261,9 @@ class RenderWorker {
         this.monitor.setup = { settlementMs: performance.now() - start, readyMs: 0 };
       }
       this.mapId = request.id;
+      this.clock = new GameClock();
+      this.world.party.gathering.stock.onChange = (kind, amount) =>
+        send({ type: 'stock', mapId: request.id, kind, amount });
       const population = this.world.party.residents.size;
       const placing = !!this.world.placement;
       this.updateOrder(false);
@@ -278,17 +290,20 @@ class RenderWorker {
     const selected = party?.selected;
     const source = this.world?.source ?? null;
     const hallPlaces = this.world?.hallSelected ? townHallPlaces : undefined;
+    const work = selected ? party.gathering.info(selected.id) : undefined;
+    const lastWork = this.order?.work;
     const state: OrderState =
-      this.blockedTimer !== undefined ? 'blocked' : selected?.path.length ? 'walking' : 'idle';
+      this.blockedTimer !== undefined && party ? party.rejection : selected?.path.length ? 'walking' : 'idle';
     const previous = this.order?.source;
     const changed = this.order?.mapId !== this.mapId || this.order?.unit?.id !== selected?.id;
     if (
       !changed && !result && this.order?.state === state && this.order.hallPlaces === hallPlaces &&
+      work?.stage === lastWork?.stage && work?.resource === lastWork?.resource && work?.amount === lastWork?.amount &&
       previous?.kind === source?.kind && previous?.remaining === source?.remaining &&
       previous?.capacity === source?.capacity
     ) return;
     const unit = selected ? party.residents.info(selected.id) : null;
-    this.order = { type: 'order', mapId: this.mapId, unit, state, source, hallPlaces };
+    this.order = { type: 'order', mapId: this.mapId, unit, state, work, source, hallPlaces };
     // Маршрут меняет только подсказку. Рюкзак нужен при выборе и в ответ на команду.
     if (selected && (changed || result)) {
       const key = selected.outfit.portraitKey;
@@ -314,6 +329,31 @@ class RenderWorker {
     if (this.frameId === undefined) this.frameId = requestAnimationFrame(this.frame);
   }
 
+  private startGame(): void {
+    if (this.trial || this.clock.running || !this.world?.env.hall) return;
+    this.clock.start(performance.now());
+    // Вкладка без кадров всё равно выполняет поручения. В меню таймер снят.
+    this.clockTimer = setInterval(() => {
+      if (performance.now() - this.lastFrame < 100 || !this.advanceGame()) return;
+      this.appearanceChanged = true;
+      this.updateOrder();
+      this.requestFrame();
+    }, 250);
+  }
+
+  private pauseGame(): void {
+    this.clock.pause();
+    clearInterval(this.clockTimer);
+    this.clockTimer = undefined;
+  }
+
+  private advanceGame(): boolean {
+    if (!this.clock.running) return false;
+    const changed = this.clock.advance(performance.now(), dt => this.world!.party.update(dt));
+    if (!this.clock.running) this.pauseGame();
+    return changed;
+  }
+
   private readonly frame = (now: number): void => {
     this.frameId = undefined;
     if (!this.world || this.pending) return;
@@ -333,7 +373,9 @@ class RenderWorker {
     if (moving) this.input.update(dt);
     const start = monitor ? performance.now() : 0;
     if (trial) this.patrols!.update();
-    const walking = playing && trial?.omit !== 'units' && this.world.party.update(dt, trial?.omit !== 'poses');
+    const walking = playing && (trial
+      ? trial.omit !== 'units' && this.world.party.update(dt, trial.omit !== 'poses')
+      : this.advanceGame());
     const movementMs = monitor ? performance.now() - start : 0;
     if (walking) this.updateOrder();
     const animateWater = !this.reducedMotion && distance <= 720;
@@ -352,7 +394,7 @@ class RenderWorker {
       this.appearanceChanged = false;
       this.dirty = false;
     }
-    if (running) this.requestFrame();
+    if (running || this.clock.running) this.requestFrame();
     else this.statistics.scheduleIdle(this.renderer.frameCounts, this.onIdle);
   };
 
