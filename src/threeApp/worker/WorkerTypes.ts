@@ -27,7 +27,7 @@ export interface AssetUrls {
 }
 
 export interface PointerMessage {
-  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel';
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel' | 'pointerleave';
   pointerId: number;
   pointerType: string;
   button: number;
@@ -63,6 +63,7 @@ export type MainToWorkerMsg =
   | PointerMessage;
 
 export type OrderState = 'blocked' | 'walking' | 'idle';
+export type MapCursor = 'default' | 'drag' | 'rotate';
 
 export type WorkerToMainMsg =
   | { type: 'measurement'; mapId: number; run: number; data: Measurement }
@@ -72,7 +73,7 @@ export type WorkerToMainMsg =
   | { type: 'placement'; mapId: number; revision: number; issue?: PlacementIssue | 'offscreen'; suggested: boolean }
   | { type: 'founded'; mapId: number; population: number; capacity: number }
   | { type: 'menu' }
-  | { type: 'drag'; active: boolean }
+  | { type: 'cursor'; mapId: number; cursor: MapCursor }
   | {
       type: 'order';
       mapId: number;

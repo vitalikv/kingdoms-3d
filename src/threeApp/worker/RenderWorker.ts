@@ -8,7 +8,7 @@ import type { Environment } from '../terrain/TerrainTypes';
 import { townHallPlaces } from '../terrain/TownHall';
 import type { Landscape } from '../scene/Landscape';
 import TerrainWorker from './TerrainWorker.ts?worker&inline';
-import type { MainToWorkerMsg, WorkerToMainMsg, OrderState } from './WorkerTypes';
+import type { MainToWorkerMsg, WorkerToMainMsg, MapCursor, OrderState } from './WorkerTypes';
 import { standardTrial, type Trial } from '../../core/Benchmark';
 import { Patrols, settlement } from '../benchmark/SettlementScenario';
 import type { PerformanceMonitor } from '../benchmark/PerformanceMonitor';
@@ -43,6 +43,7 @@ class RenderWorker {
   private blockedTimer?: number;
   private order?: Extract<WorkerToMainMsg, { type: 'order' }>;
   private lastPlacement?: Extract<WorkerToMainMsg, { type: 'placement' }>;
+  private cursor: MapCursor = 'default';
   private monitor?: PerformanceMonitor;
   private patrols?: Patrols;
   private trial?: Trial;
@@ -179,10 +180,10 @@ class RenderWorker {
           case 'pointerdown':
           case 'pointermove':
           case 'pointerup':
+          case 'pointerleave':
           case 'pointercancel': {
-            const dragging = this.input.dragging;
-            const action = this.input.pointer(msg);
-            if (dragging !== this.input.dragging) send({ type: 'drag', active: this.input.dragging });
+            const action = this.input.pointer(msg, this.world.placement ? this.world.pickPreview : undefined);
+            this.updateCursor();
             if (!action) return;
             if (action !== 'move' && this.world.placement) {
               if (action === 'command') return;
@@ -199,12 +200,20 @@ class RenderWorker {
     this.requestFrame(true);
   }
 
+  private updateCursor(): void {
+    const cursor = this.input.cursor(this.world?.placement ? this.world.pickPreview : undefined);
+    if (cursor === this.cursor) return;
+    this.cursor = cursor;
+    send({ type: 'cursor', mapId: this.mapId, cursor });
+  }
+
   private clearInput(): void {
-    if (this.input.dragging) send({ type: 'drag', active: false });
     this.input.clear();
+    this.updateCursor();
   }
 
   private generate(request: Generation): void {
+    this.clearInput();
     this.statistics.reset();
     this.pending = request;
     if (!this.loaded) return;
@@ -332,7 +341,10 @@ class RenderWorker {
     if (running || this.dirty || this.appearanceChanged) {
       monitor?.beginRender();
       this.renderer.render(this.time, this.dirty || moving, walking || this.appearanceChanged);
-      if (this.world.placement) this.reportPlacement();
+      if (this.world.placement) {
+        this.reportPlacement();
+        if (this.dirty || moving) this.updateCursor();
+      }
       const data = monitor?.finish(this.world.party, movementMs, this.world.distant);
       if (data) send({ type: 'measurement', mapId: this.mapId, run: this.run, data });
       const sample = this.statistics.sample(now, this.renderer.frameCounts);

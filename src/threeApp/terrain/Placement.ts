@@ -1,4 +1,5 @@
 import { roster, unitNames } from '../units/Roster.ts';
+import { BuildingPlacement } from './BuildingPlacement.ts';
 import { findPath, walkableGrid } from './Navigation.ts';
 import { sampler, TILE } from './Terrain.ts';
 import { isTree } from './Resources.ts';
@@ -105,46 +106,25 @@ function refreshSite(env: Environment, site: TownHallSite, at: HeightSampler) {
 }
 
 /** Выбор принадлежит одной карте. Повторная команда не создаёт второе поселение. */
-export class HallPlacement {
+export class HallPlacement extends BuildingPlacement<PlacementCheck> {
   private readonly env: Environment;
-  private turns = 0;
-  public current: PlacementCheck;
-  public revision = 0;
 
   constructor(env: Environment) {
+    super(checkPlacement(env, env.suggestion));
     this.env = env;
-    this.current = checkPlacement(env, env.suggestion);
   }
 
-  public get suggested(): boolean {
-    const { site } = this.current, { suggestion } = this.env;
-    return !this.turns && site.x === suggestion.x && site.z === suggestion.z;
-  }
-
-  public move(point: PointXZ): void {
-    if (this.env.hall || !Number.isFinite(point.x) || !Number.isFinite(point.z)) return;
-    const yaw = this.env.suggestion.yaw - this.turns * Math.PI / 2;
-    this.current = checkPlacement(this.env, townHallAt(point, yaw, sampler(this.env)));
-    this.revision++;
-  }
-
-  public turn(): void {
-    this.turns = (this.turns + 1) % 4;
-    this.move(this.current.site);
-  }
-
-  public reset(): void {
-    this.turns = 0;
-    this.move(this.env.suggestion);
+  protected evaluate(point: PointXZ, yaw: number): PlacementCheck | undefined {
+    if (this.env.hall) return;
+    return checkPlacement(this.env, townHallAt(point, yaw, sampler(this.env)));
   }
 
   public found(revision: number): boolean {
+    const checked = this.recheck(revision);
+    if (!checked) return false;
+    const { site } = checked;
     const { env } = this;
-    if (env.hall || revision !== this.revision) return false;
-    const at = sampler(env), previous = this.current.site;
-    const site = townHallAt(previous, previous.yaw, at);
-    this.current = checkPlacement(env, site);
-    if (this.current.issue) return false;
+    const at = sampler(env);
     levelHallSite(env, site);
     refreshSite(env, site, at);
     env.free = walkableGrid(env.size, at, env.patches, site);

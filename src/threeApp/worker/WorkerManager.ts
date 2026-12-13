@@ -19,7 +19,7 @@ interface WorkerOptions {
   onMessage: (msg: WorkerToMainMsg) => void;
 }
 
-/** Основной поток владеет DOM. Оба холста передаются воркеру один раз при запуске. */
+/** Основной поток владеет DOM. Холсты передаются воркеру один раз при запуске. */
 export class WorkerManager extends ContextSingleton {
   private worker!: Worker;
   private canvas!: HTMLCanvasElement;
@@ -61,7 +61,7 @@ export class WorkerManager extends ContextSingleton {
 
   public setPlaying(playing: boolean): void {
     this.playing = playing;
-    this.canvas.classList.remove('hold');
+    this.canvas.classList.remove('hold', 'rotate');
     this.send({ type: 'mode', playing, viewport: this.viewport() });
   }
 
@@ -76,6 +76,7 @@ export class WorkerManager extends ContextSingleton {
   }
 
   private bindCanvas(canvas: HTMLCanvasElement): void {
+    const stage = canvas.parentElement!;
     const forward = (type: PointerMessage['type'], event: PointerEvent) => {
       if (!this.playing) return;
       const { pointerId, pointerType, button, offsetX: x, offsetY: y } = event;
@@ -98,7 +99,11 @@ export class WorkerManager extends ContextSingleton {
       forward('pointerdown', event);
     });
     canvas.addEventListener('pointermove', (event) => {
-      if (canvas.hasPointerCapture(event.pointerId)) forward('pointermove', event);
+      if (canvas.hasPointerCapture(event.pointerId) ||
+          (event.pointerType === 'mouse' && stage.classList.contains('placing'))) forward('pointermove', event);
+    });
+    canvas.addEventListener('pointerleave', (event) => {
+      if (event.pointerType === 'mouse' && stage.classList.contains('placing')) forward('pointerleave', event);
     });
     canvas.addEventListener('pointerup', (event) => forward('pointerup', event));
     canvas.addEventListener('pointercancel', (event) => forward('pointercancel', event));

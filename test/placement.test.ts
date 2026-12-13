@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { CameraManager } from '../src/threeApp/scene/CameraManager.ts';
+import { BuildingPlacement } from '../src/threeApp/terrain/BuildingPlacement.ts';
 import { generateEnvironment } from '../src/threeApp/terrain/Environment.ts';
 import { HallPlacement } from '../src/threeApp/terrain/Placement.ts';
 import { hallPoint, townHallAt } from '../src/threeApp/terrain/TownHall.ts';
@@ -63,6 +64,76 @@ test('выбранные место, поворот и пять меток со�
     assert.ok(findPath(env, w, site.entrance, start.workers.filter(p => p !== w)));
   assert.equal(draft.found(draft.revision), false);
   assert.equal(env.start.workers.length, 5);
+});
+
+test('общий поворот поддерживает произвольное здание с собственным правилом размещения', () => {
+  class Shed extends BuildingPlacement<{ site: PointXZ & { yaw: number }; issue?: string }> {
+    constructor() {
+      super({ site: { x: 2, z: 7, yaw: .45 } });
+    }
+
+    protected evaluate({ x, z }: PointXZ, yaw: number) {
+      return { site: { x, z, yaw }, issue: Math.sin(yaw) < 0 ? 'entry' : undefined };
+    }
+  }
+  const draft = new Shed();
+  draft.turn(-.83);
+  assert.equal(draft.current.issue, 'entry');
+  assert.equal(draft.suggested, false);
+  draft.turn(.83);
+  assert.ok(draft.suggested);
+  assert.equal(draft.current.issue, undefined);
+  draft.turn(4 * Math.PI + .32);
+  const yaw = draft.current.site.yaw;
+  assert.ok(Math.abs(yaw - .77) < 1e-10);
+  draft.move({ x: 4, z: 6 });
+  assert.deepEqual(draft.current.site, { x: 4, z: 6, yaw });
+  draft.turn();
+  assert.ok(Math.abs(draft.current.site.yaw - (yaw - Math.PI / 2)) < 1e-10);
+  draft.reset();
+  assert.ok(draft.suggested);
+});
+
+test('свободный поворот меняет вход и позиции отряда без сдвига основания и сохраняется при постройке', () => {
+  const env = meadow(), draft = new HallPlacement(env);
+  const original = structuredClone(env), originalFormation = draft.current.start;
+  const angle = 37 * Math.PI / 180;
+  const old = draft.revision;
+  draft.turn(angle);
+  assert.equal(draft.found(old), false);
+  assert.deepEqual(env, original);
+  const { site, start } = draft.current;
+  assert.deepEqual(site, townHallAt(env.suggestion, angle, sampler(env)));
+  assert.equal(start.yaw, angle);
+  for (const [i, worker] of start.workers.entries()) {
+    const before = original.suggestion;
+    const previous = originalFormation.workers[i];
+    const point = hallPoint(site, previous.x - before.x, previous.z - before.z);
+    assert.ok(Math.hypot(point.x - worker.x, point.z - worker.z) < 1e-10);
+  }
+  assert.ok(draft.found(draft.revision));
+  assert.deepEqual(env.hall, site);
+  assert.deepEqual(env.start, start);
+  assert.equal(env.free[cell(hallPoint(site, 0, 3.8), env.size)], 0);
+  for (const worker of start.workers)
+    assert.ok(findPath(env, worker, site.entrance, start.workers.filter(p => p !== worker)));
+  const revision = draft.revision;
+  draft.turn(-angle);
+  assert.equal(draft.revision, revision);
+  assert.deepEqual(env.hall, site);
+});
+
+test('занятый вход после поворота запрещает строительство до смены угла', () => {
+  const env = meadow(), draft = new HallPlacement(env);
+  const angle = Math.PI / 4;
+  const entrance = hallPoint({ ...env.suggestion, yaw: angle }, 0, 5.7);
+  env.free[cell(entrance, env.size)] = 0;
+  draft.turn(angle);
+  assert.equal(draft.current.issue, 'entry');
+  assert.equal(draft.found(draft.revision), false);
+  draft.turn(-angle);
+  assert.equal(draft.current.issue, undefined);
+  assert.ok(draft.suggested);
 });
 
 test('вода, склон, край, препятствие и закрытый вход запрещают основание', () => {

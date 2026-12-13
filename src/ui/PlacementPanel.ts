@@ -21,6 +21,7 @@ export class PlacementPanel {
   private readonly reset = document.querySelector<HTMLButtonElement>('#safe')!;
   private mapId = 0;
   private revision = 0;
+  private issue: PlacementMessage['issue'] | null = null;
   private timer?: number;
 
   constructor(send: (message: MainToWorkerMsg) => void) {
@@ -48,6 +49,7 @@ export class PlacementPanel {
 
   public setMap(mapId: number, placing: boolean): void {
     this.mapId = mapId;
+    this.issue = null;
     this.dismiss();
     this.stage.classList.toggle('placing', placing);
     this.panel.hidden = !placing;
@@ -63,6 +65,9 @@ export class PlacementPanel {
     this.revision = revision;
     this.reset.hidden = suggested && issue !== 'offscreen';
     this.confirm.disabled = !!issue;
+    // Угол меняется с каждым движением мыши, текст — только при смене результата проверки.
+    if (issue === this.issue) return;
+    this.issue = issue;
     this.panel.querySelector('#tools')!.classList.toggle('blocked', !!issue);
     this.panel.querySelector('.sign use')!.setAttribute('href', issue ? '#bad' : '#check');
     const [title, detail] = issue ? messages[issue] : [

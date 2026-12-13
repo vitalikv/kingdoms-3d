@@ -97,8 +97,10 @@ export class UiMain extends ContextSingleton {
       case 'menu':
         this.changeMode(false);
         break;
-      case 'drag':
-        this.canvas.classList.toggle('hold', msg.active);
+      case 'cursor':
+        if (msg.mapId !== this.requestId) return;
+        this.canvas.classList.toggle('hold', msg.cursor === 'drag');
+        this.canvas.classList.toggle('rotate', msg.cursor === 'rotate');
         break;
       case 'order':
         if (msg.mapId !== this.requestId) return;

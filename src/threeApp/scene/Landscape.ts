@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type { Wardrobe } from '../units/Wardrobe';
 import { HallPlacement } from '../terrain/Placement';
+import { terrainHit } from '../terrain/Navigation';
 import { sampler, smooth } from '../terrain/Terrain';
 import type { Environment, HeightSampler, SourceInfo } from '../terrain/TerrainTypes';
 import { obstacleRadius, sourceInfo } from '../terrain/Resources';
@@ -18,7 +19,7 @@ export class Landscape {
   public readonly at: HeightSampler;
   public readonly party: Party;
   public readonly distant?: DistantUnits;
-  public placement?: HallPlacement;
+  private draft?: { model: T.Object3D; placement: HallPlacement };
   private previewDepth?: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
   private inspected: PropHit | 'hall' | null = null;
 
@@ -38,7 +39,7 @@ export class Landscape {
     this.hall = new T.Mesh(model.geometry, hallMaterial(this.uniforms, model.material.map!));
     if (env.hall) this.showHall();
     else {
-      this.placement = new HallPlacement(env);
+      this.draft = { model: this.hall, placement: new HallPlacement(env) };
       // Сначала пишем глубину макета, чтобы дальние стены не просвечивали через фасад.
       const depth = hallMaterial(this.uniforms, model.material.map!);
       depth.colorWrite = false;
@@ -70,6 +71,20 @@ export class Landscape {
     this.uniforms.hall.value.set(x, z, Math.cos(yaw), Math.sin(yaw));
   }
 
+  public get placement() {
+    return this.draft?.placement;
+  }
+
+  public readonly pickPreview = (caster: T.Raycaster) => {
+    const draft = this.draft;
+    if (!draft?.model.visible) return;
+    const [hit] = caster.intersectObject(draft.model, true);
+    if (!hit) return;
+    const ground = terrainHit(caster.ray, this.env, this.at);
+    if (hit.point.y < 0 || (ground && ground.distance < hit.distance)) return;
+    if (!this.vegetation.pick(caster, hit.distance)) return draft.placement;
+  };
+
   public preview(playing: boolean): void {
     if (!this.placement || !this.previewDepth) return;
     const { site, issue } = this.placement.current;
@@ -86,7 +101,7 @@ export class Landscape {
     this.previewDepth?.removeFromParent();
     this.previewDepth?.material.dispose();
     this.previewDepth = undefined;
-    this.placement = undefined;
+    this.draft = undefined;
     this.showHall();
     this.uniforms.heights.value.needsUpdate = this.uniforms.surface.value.needsUpdate = true;
     this.vegetation.refreshSite();
