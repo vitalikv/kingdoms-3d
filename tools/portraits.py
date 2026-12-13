@@ -11,7 +11,7 @@ root = Path(__file__).resolve().parents[1]
 output = root / "src" / "assets" / "portraits"
 output.mkdir(exist_ok=True)
 bpy.ops.wm.open_mainfile(filepath=str(root / "tools" / "workers.blend"), use_scripts=False)
-scene = bpy.context.scene
+scene = bpy.context.window.scene = bpy.data.scenes["Scene"]
 scene.render.engine = "CYCLES"
 scene.cycles.samples = 32
 scene.cycles.max_bounces = 3

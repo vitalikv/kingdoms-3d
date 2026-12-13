@@ -24,7 +24,7 @@
 | [tools/](tools/) | Исходники Blender, рендер портретов, генератор окружения и скрипт автономной сборки |
 | [test/](test/) | Тесты карты, персонажей, движения, управления, запасов и контекстов |
 | [docs/](docs/) | [Проект игровой экономики](docs/game-design.md) |
-| [docs/units/](docs/units/) | [Карточка и характеристики персонажей](docs/units/unit-characteristics.md), [модели и производительность](docs/units/unit-models.md), изображения персонажей и анимация ходьбы |
+| [docs/units/](docs/units/) | [Карточка и характеристики персонажей](docs/units/unit-characteristics.md), [модели и производительность](docs/units/unit-models.md), [план модульных персонажей и инвентаря](docs/units/modular-characters.md), изображения персонажей и анимация ходьбы |
 
 ## Как связаны интерфейс и сцена
 
@@ -56,10 +56,19 @@
 
 Модели создаём и редактируем в **Blender 5.3**. Папка установки на этом компьютере — `C:\Program Files\Blender Foundation\Blender 5.3`.
 
-- **Персонажи.** Исходник — `tools/workers.blend`, результат экспорта — `src/assets/workers.glb`. Имена моделей соответствуют ключам [Roster.ts](src/threeApp/units/Roster.ts). Например, для модели `Farmer` скелет называется `FarmerRig`, а анимация ходьбы — `FarmerWalk`. Эти имена проверяет [workers.test.ts](test/workers.test.ts).
+- **Персонажи.** Из `tools/workers.blend` в `src/assets/workers.glb` экспортируй только активную сцену `Scene` с игровой пятёркой. Имена моделей соответствуют ключам [Roster.ts](src/threeApp/units/Roster.ts). Например, для модели `Farmer` скелет называется `FarmerRig`, а анимация ходьбы — `FarmerWalk`. Эти имена проверяет [workers.test.ts](test/workers.test.ts).
+- **Базовые тела.** В сцене `Bases` объекты `Base_Male` и `Base_Female` содержат арматуры `MaleRig` и `FemaleRig` с одинаковой иерархией из 25 костей. После изменения внешности обнови [статический GLB](docs/units/base-bodies.glb), общий вид, [лица](docs/units/base-faces.webp) и три ракурса [мужчины](docs/units/base-male.webp) и [женщины](docs/units/base-female.webp) через [base_previews.py](tools/base_previews.py). Скрипт отсоединяет меши от арматур только в памяти.
+- **Ходьба баз.** `MaleWalk` и `FemaleWalk` занимают кадры 0–24 при 24 кадрах/с. Цикл соответствует 1,26 м пути. После изменения баз, скелетов или движения запусти [base_walk.py](tools/base_walk.py). Он обновит [GLB с анимациями](docs/units/base-walk.glb) и виды [спереди](docs/units/base-walk-front.webp), [сбоку](docs/units/base-walk-side.webp) и [сзади](docs/units/base-walk-back.webp). Имена костей в Blender совпадают у обеих баз. Префиксы `Male_` и `Female_` добавляет экспортёр. Материалы для [обсуждения баз](docs/units/modular-characters.md) в игровую сборку не входят.
 - **Рабочие.** В [исходной позе](docs/units/workers.png) лесоруб держит топор, рудокоп — кирку, у фермерки руки свободны. У каждого один меш с цветами вершин. [Цикл ходьбы](docs/units/workers-walk.webp) занимает кадры 0–24 при 24 кадрах/с. Свободные руки сгибаются в локтях, кость `MinerHandR` ведёт кисть и кирку, `FarmerHemL` и `FarmerHemR` управляют задней частью юбки. Для экспорта временно помести все арматуры в начало координат, сохрани активные цвета вершин и анимации Actions. Материалы и нормали в GLB не нужны.
 - **Портреты.** После изменения внешности запусти [portraits.py](tools/portraits.py). Скрипт открывает `tools/workers.blend`, отрисовывает пять портретов в [src/assets/portraits/](src/assets/portraits/) и оставляет исходник без изменений. Имена файлов совпадают с ключами моделей. Vite встраивает WebP в интерфейс через `?inline`, в том числе для автономной сборки.
 - **Окружение.** Генератор [scenery.py](tools/scenery.py) при запуске перезаписывает `tools/scenery.blend` и `src/assets/scenery.glb`. [Foliage](src/threeApp/scene/Foliage.ts) использует из этой библиотеки модели `BerryBush`, `ClayDeposit`, `IronDeposit`, `GoldDeposit` и их упрощённые варианты с суффиксом `Low`. Геометрия моделей общая для всех карт. Деревья и обычные валуны создаются программно.
+
+Команды для экспорта исходной позы и ходьбы базовых тел из корня проекта в PowerShell
+
+```powershell
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/base_previews.py
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/base_walk.py
+```
 
 Команда для обновления портретов из корня проекта в PowerShell
 
@@ -76,7 +85,7 @@
 ## Проверки и сборка
 
 - `npm run typecheck` проверяет типы приложения и воркеров по [tsconfig.app.json](tsconfig.app.json) и [tsconfig.worker.json](tsconfig.worker.json).
-- `npm test` запускает тесты Node.js. Тесты персонажей и движения читают `src/assets/workers.glb` напрямую. [workers.test.ts](test/workers.test.ts) также проверяет имена, характеристики и портреты отряда. [sources.test.ts](test/sources.test.ts) проверяет `scenery.glb`, размещение, запасы и выбор объектов.
+- `npm test` запускает тесты Node.js. Тесты персонажей и движения читают `src/assets/workers.glb` напрямую. [workers.test.ts](test/workers.test.ts) также проверяет имена, характеристики и портреты отряда, состав и масштаб `docs/units/base-bodies.glb`, совместимость скелетов и опору стоп при ходьбе в `docs/units/base-walk.glb`. [sources.test.ts](test/sources.test.ts) проверяет `scenery.glb`, размещение, запасы и выбор объектов.
 - `npm run build` проверяет типы, собирает сайт в `dist/` и создаёт автономный файл `dist/kingdoms.html` для открытия через `file://`.
 
 [WorkerManager.ts](src/threeApp/worker/WorkerManager.ts) импортирует модели и текстуры из `src/assets/` через Vite. При изменении путей или форматов ресурсов проверь также [standalone.ts](tools/standalone.ts). Он встраивает воркер, GLB и JPG из `dist/assets/` в автономный HTML.
