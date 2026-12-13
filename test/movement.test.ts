@@ -7,6 +7,7 @@ import type { ClickAction } from '../src/threeApp/interaction/InputManager.ts';
 import { sampler } from '../src/threeApp/terrain/Terrain.ts';
 import { terrainHit, walkableGrid, findPath } from '../src/threeApp/terrain/Navigation.ts';
 import { Party } from '../src/threeApp/units/Party.ts';
+import { Wardrobe } from '../src/threeApp/units/Wardrobe.ts';
 import type { UnitName } from '../src/threeApp/units/Roster.ts';
 
 test('picking hits the first hillside, including the split inside a terrain cell', () => {
@@ -48,7 +49,7 @@ test('routes go around obstacles, preserve the exact endpoint and reject disconn
 });
 
 async function setupParty(names: UnitName[] = ['Archer', 'Woodcutter', 'Farmer', 'Miner', 'Swordsman']) {
-  const file = await readFile(new URL('../src/assets/workers.glb', import.meta.url));
+  const file = await readFile(new URL('../src/assets/wardrobe.glb', import.meta.url));
   const models = await new GLTFLoader().parseAsync(
     file.buffer.slice(file.byteOffset, file.byteOffset + file.length),
     ''
@@ -60,7 +61,7 @@ async function setupParty(names: UnitName[] = ['Archer', 'Woodcutter', 'Farmer',
   });
   const env = { size: 16, step: 1, free: walkableGrid(16, at, []), start: { workers, yaw: 0 } };
   const uniforms = { selection: { value: new T.Vector3() }, destination: { value: new T.Vector3() } };
-  const party = new Party(env, at, models, new T.MeshBasicMaterial({ side: T.DoubleSide }), uniforms);
+  const party = new Party(env, at, new Wardrobe(models), new T.MeshBasicMaterial({ side: T.DoubleSide }), uniforms);
   const click = (x: number, z: number, action: ClickAction = 'tap') => {
     party.root.updateMatrixWorld(true);
     return party.click(new T.Raycaster(new T.Vector3(x, 7, z), new T.Vector3(0, -1, 0)), action);
@@ -83,10 +84,18 @@ test('два лесоруба используют общую геометрию
   party.update(0.08);
   const time = first.walk.time;
   const path = structuredClone(first.path);
+  const { mesh, outfit } = first;
+  const { geometry, skeleton } = mesh;
   assert.ok(time > 0 && path.length > 0);
   const added = residents.change(first.id, { type: 'add', definitionId: 'workBoots' });
   assert.ok(added.ok);
+  assert.equal(first.outfit, outfit);
   assert.ok(residents.change(first.id, { type: 'equip', itemId: added.itemId }).ok);
+  assert.notEqual(first.mesh.geometry, geometry);
+  assert.equal(first.outfit.portraitKey, outfit.portraitKey);
+  assert.equal(second.mesh.geometry, geometry);
+  assert.equal(first.mesh, mesh);
+  assert.equal(first.mesh.skeleton, skeleton);
   assert.equal(first.walk.time, time);
   assert.deepEqual(first.path, path);
   assert.equal(party.selected, first);
@@ -98,6 +107,68 @@ test('два лесоруба используют общую геометрию
   party.update(0.08);
   assert.ok(first.walk.time > time);
   assert.equal(residents.get(first.id)!.inventory.equipment.shoes?.id, added.itemId);
+  party.dispose();
+});
+
+test('смена позы руки или подола на ходу сохраняет цель, фазу шага и положение ног', async () => {
+  const { party, click } = await setupParty(['Woodcutter', 'Farmer']);
+  const { residents } = party;
+  for (const [index, unit] of party.units.entries()) {
+    const x = unit.rig.position.x;
+    click(x, 0, 'select');
+    click(x, 3, 'command');
+    for (let i = 0; i < 6; i++) party.update(0.05);
+    const { handL, bottom } = residents.get(unit.id)!.inventory.equipment;
+    const item = index === 0 ? handL! : bottom!;
+    const { mesh, walk, mixer, path, outfit } = unit;
+    const time = walk.time;
+    const foot = mesh.skeleton.bones.find((bone) => bone.name.endsWith('Foot_R'))!;
+    const rotation = foot.quaternion.clone();
+    assert.ok(residents.change(unit.id, { type: 'unequip', itemId: item.id }).ok);
+    assert.equal(unit.path, path);
+    assert.equal(party.selected, unit);
+    assert.equal(unit.mixer, mixer);
+    assert.notEqual(unit.walk, walk);
+    assert.equal(unit.walk.time, time);
+    assert.equal(unit.walk.weight, unit.weight);
+    assert.ok(rotation.angleTo(foot.quaternion) < 0.001);
+    if (index === 1) assert.equal(unit.walk.getClip().name, 'FemaleWalk');
+    assert.ok(residents.change(unit.id, { type: 'equip', itemId: item.id }).ok);
+    assert.equal(unit.outfit, outfit);
+    assert.equal(unit.walk.time, time);
+    assert.ok(rotation.angleTo(foot.quaternion) < 0.001);
+    assert.equal(mixer.stats.actions.inUse, 1);
+  }
+  party.dispose();
+});
+
+test('причёска и борода меняются независимо от экипировки и восстанавливаются после снятия шлема', async () => {
+  const { party } = await setupParty(['Miner', 'Farmer']);
+  const { residents } = party;
+  const [miner, farmer] = party.units;
+  const original = residents.get(miner.id)!;
+  const { outfit, walk } = miner;
+  assert.ok(residents.restyle(miner.id, { hair: 'Boris', beard: null }, original.version).ok);
+  assert.equal(miner.walk, walk);
+  assert.notEqual(miner.outfit.portraitKey, outfit.portraitKey);
+  assert.ok(miner.outfit.key.includes('M_UnderHat_Boris'));
+  assert.ok(!miner.outfit.key.includes('M_Beard_'));
+  const changed = residents.get(miner.id)!;
+  assert.equal(changed.inventory, original.inventory);
+  assert.equal(changed.stats, original.stats);
+  assert.deepEqual(residents.restyle(miner.id, original.appearance, original.version), {
+    ok: false, reason: 'staleVersion',
+  });
+  const hat = original.inventory.equipment.head!;
+  assert.ok(residents.change(miner.id, { type: 'unequip', itemId: hat.id }).ok);
+  assert.ok(miner.outfit.key.includes('M_Hair_Boris'));
+  assert.ok(residents.change(miner.id, { type: 'equip', itemId: hat.id }).ok);
+  assert.ok(residents.restyle(miner.id, original.appearance, residents.get(miner.id)!.version).ok);
+  assert.equal(miner.outfit, outfit);
+  assert.deepEqual(residents.restyle(farmer.id, { hair: 'Daria', beard: 'Ratmir' }, 0), {
+    ok: false, reason: 'invalidStyle',
+  });
+  assert.equal(residents.get(farmer.id)!.version, 0);
   party.dispose();
 });
 

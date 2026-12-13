@@ -13,14 +13,14 @@
 | Путь | Назначение |
 | --- | --- |
 | [index.html](index.html), [src/main.ts](src/main.ts), [src/style.css](src/style.css) | Разметка, запуск интерфейса и стили |
-| [src/ui/](src/ui/) | Меню, настройки карты, индикатор загрузки, панель ресурсов и населения, сведения о выбранном объекте или персонаже |
+| [src/ui/](src/ui/) | Меню, настройки карты, индикатор загрузки, панель ресурсов и населения, сведения об объекте, карточка жителя, инвентарь и каталог |
 | [src/core/](src/core/) | Настройки карты, запасы поселения, данные жителей, каталог вещей, личный инвентарь и базовый класс менеджеров `ContextSingleton` |
 | [src/threeApp/worker/](src/threeApp/worker/) | Запуск воркеров, обмен сообщениями, управление генерацией карты и отрисовкой |
 | [src/threeApp/interaction/](src/threeApp/interaction/) | Обработка мыши, касаний и клавиатуры, определение объекта окружения под указателем |
 | [src/threeApp/scene/](src/threeApp/scene/) | Камера, отрисовка ландшафта, растительность, материалы и мини-карта |
 | [src/threeApp/terrain/](src/threeApp/terrain/) | Генерация рельефа, размещение объектов, запасы источников, сетка проходимости и поиск пути |
-| [src/threeApp/units/](src/threeApp/units/) | Стартовая расстановка, связь игровых моделей с жителями, выбор, движение и анимация персонажей |
-| [src/assets/](src/assets/) | Модели GLB, портреты WebP, текстуры JPG и [источники текстур](src/assets/credits.md) |
+| [src/threeApp/units/](src/threeApp/units/) | Расстановка, сборка персонажей, кеш геометрии, выбор, движение и анимация |
+| [src/assets/](src/assets/) | Модели GLB, портреты и иконки WebP, текстуры JPG и [источники текстур](src/assets/credits.md) |
 | [tools/](tools/) | Исходники Blender, экспорт библиотеки персонажей, сборка комплектов, рендер портретов и ходьбы, генератор окружения и скрипт автономной сборки |
 | [test/](test/) | Тесты карты, персонажей, движения, управления, запасов и контекстов |
 | [docs/](docs/) | [Проект игровой экономики](docs/game-design.md) |
@@ -42,11 +42,15 @@
 
 ## Жители, инвентарь и карточка
 
-[Party.ts](src/threeApp/units/Party.ts) создаёт для каждой карты свой реестр [Residents](src/core/Residents.ts) в `RenderWorker`. [Roster.ts](src/threeApp/units/Roster.ts) задаёт расстановку и связь исходных моделей с [шаблонами жителей](src/core/StartingResidents.ts). Для обращения к конкретному жителю используй `UnitId`. У двух жителей с одной моделью общие геометрия и материал, отдельные скелеты, маршруты и имущество.
+[Party.ts](src/threeApp/units/Party.ts) создаёт для каждой карты свой реестр [Residents](src/core/Residents.ts) в `RenderWorker`. [Roster.ts](src/threeApp/units/Roster.ts) задаёт расстановку и связь стартовых позиций с [шаблонами жителей](src/core/StartingResidents.ts). Для обращения к конкретному жителю используй `UnitId`. У двух жителей с одинаковыми внешностью и экипировкой общие геометрия и материал, отдельные скелеты, маршруты и имущество.
 
-[ItemCatalog.ts](src/core/ItemCatalog.ts) задаёт варианты мешей и занятые слоты для каждого тела. [Inventory.ts](src/core/Inventory.ts) сохраняет `ItemId` вещи при замене и снятии. Состояние меняй через `Residents.change`. [Appearance.ts](src/core/Appearance.ts) определяет видимые части по внешности и экипировке. Игровая сцена пока использует готовые модели, сборка на карте и панель рюкзака предусмотрены на [этапах 5 и 6](docs/units/modular-characters.md#этапы-и-критерии-готовности).
+[ItemCatalog.ts](src/core/ItemCatalog.ts) задаёт варианты мешей и занятые слоты для каждого тела. [Inventory.ts](src/core/Inventory.ts) сохраняет `ItemId` вещи при замене и снятии. Состояние меняй через `Residents.change`. [Appearance.ts](src/core/Appearance.ts) определяет видимые части по внешности и экипировке. [Wardrobe.ts](src/threeApp/units/Wardrobe.ts) объединяет их в один `SkinnedMesh` на жителя. При смене экипировки сохраняются скелет, вес и фаза ходьбы, выбор и маршрут. Кеш удерживает активную геометрию и до 16 свободных комплектов. [RenderWorker.ts](src/threeApp/worker/RenderWorker.ts) запрашивает кадр с обновлением теней и активного отражения только при изменении вида жителя.
 
-В поле `unit` сообщения `order` приходят ID, версия, имя, профессия, возраст, характеристики и ключ портрета. [UnitCard.ts](src/ui/UnitCard.ts) обновляет карточку по ID и версии. При выборе и в ответ на команду `inventory` воркер также присылает содержимое рюкзака и экипировку. Смена состояния маршрута обновляет только подсказку. Крестик и Esc снимают выделение, сохраняя маршрут.
+В поле `unit` сообщения `order` приходят ID, версия, имя, профессия, возраст, характеристики, тип тела, причёска, борода и ключ портрета. [UnitCard.ts](src/ui/UnitCard.ts) обновляет карточку по ID и версии. При выборе и в ответ на команды `inventory` и `style` воркер также присылает содержимое рюкзака и экипировку. Смена состояния маршрута обновляет только подсказку. Крестик и Esc снимают выделение, сохраняя маршрут.
+
+[InventoryPanel.ts](src/ui/InventoryPanel.ts) показывает [экипировку и рюкзак](docs/units/inventory.webp) рядом с характеристиками или на [отдельной вкладке](docs/units/inventory-mobile.webp). Каталог позволяет добавить любую вещь, по умолчанию видны подходящие. Нажатие на портрет открывает [StylePicker.ts](src/ui/StylePicker.ts). Команда `style` меняет причёску и бороду через `Residents.restyle`, сохраняя экипировку. Обе команды содержат ID карты, ID выбранного жителя и версию. Клавиша Esc сначала закрывает открытый диалог.
+
+При изменении вида головы или плеч [Portraits.ts](src/threeApp/scene/Portraits.ts) обновляет портрет по геометрии в исходной позе и кеширует до 16 снимков. Для исходных комплектов используются WebP.
 
 ## Ресурсы и население
 
@@ -62,13 +66,13 @@
 
 Модели создаём и редактируем в **Blender 5.3**. Папка установки на этом компьютере — `C:\Program Files\Blender Foundation\Blender 5.3`.
 
-- **Персонажи.** Из `tools/workers.blend` в `src/assets/workers.glb` экспортируй только активную сцену `Scene` с игровой пятёркой. Имена моделей соответствуют ключам [Roster.ts](src/threeApp/units/Roster.ts). Например, для модели `Farmer` скелет называется `FarmerRig`, а анимация ходьбы — `FarmerWalk`. Эти имена проверяет [workers.test.ts](test/workers.test.ts).
+- **Персонажи.** Игра загружает `src/assets/wardrobe.glb`. В `tools/workers.blend` сцена `Scene` и файл `src/assets/workers.glb` сохраняют исходную пятёрку для тестов. Имена исходных моделей, скелетов и анимаций, например `Farmer`, `FarmerRig` и `FarmerWalk`, проверяет [workers.test.ts](test/workers.test.ts).
 - **Базовые тела.** В сцене `Bases` объекты `Base_Male` и `Base_Female` содержат арматуры `MaleRig` и `FemaleRig` с одинаковой иерархией из 25 костей. После изменения внешности обнови [статический GLB](docs/units/base-bodies.glb), общий вид, [лица](docs/units/base-faces.webp) и три ракурса [мужчины](docs/units/base-male.webp) и [женщины](docs/units/base-female.webp) через [base_previews.py](tools/base_previews.py). Скрипт отсоединяет меши от арматур только в памяти.
 - **Ходьба баз.** `MaleWalk` и `FemaleWalk` занимают кадры 0–24 при 24 кадрах/с. Цикл соответствует 1,26 м пути. После изменения баз, скелетов или движения запусти [base_walk.py](tools/base_walk.py). Он обновит [GLB с анимациями](docs/units/base-walk.glb) и виды [спереди](docs/units/base-walk-front.webp), [сбоку](docs/units/base-walk-side.webp) и [сзади](docs/units/base-walk-back.webp). Имена костей в Blender совпадают у обеих баз. Префиксы `Male_` и `Female_` добавляет экспортёр. Материалы для [обсуждения баз](docs/units/modular-characters.md) в игровую сборку не входят.
 - **Библиотека деталей.** Сцена `Wardrobe` содержит `PartsMale` и `PartsFemale` с отдельными мешами тела, лица, волос, одежды и предметов. Кости и исходная поза соответствуют `Bases`. При правке баз синхронизируй обе сцены. [Описание слотов и скрываемых участков](docs/units/modular-characters.md#этап-3--библиотека-деталей) относится к [wardrobe.glb](docs/units/wardrobe.glb). Все варианты в нём находятся в начале координат.
-- **Примерка.** [wardrobe.py](tools/wardrobe.py) собирает [пять комплектов](docs/units/outfits.glb) по одному мешу на персонажа, экспортирует библиотеку, обновляет [общий вид](docs/units/outfits.webp), [вид сзади](docs/units/outfits-back.webp), [смешанные комплекты](docs/units/outfits-mixed.webp), [анимацию](docs/units/outfits-walk.webp) и [демонстрационные портреты](docs/units/outfit-portraits/). [walk_webp.py](tools/walk_webp.py) собирает циклы WebP для `wardrobe.py` и `base_walk.py`. Игра продолжает загружать `src/assets/workers.glb` и исходные портреты.
-- **Рабочие.** В [исходной позе](docs/units/workers.png) лесоруб держит топор, рудокоп — кирку, у фермерки руки свободны. У каждого один меш с цветами вершин. [Цикл ходьбы](docs/units/workers-walk.webp) занимает кадры 0–24 при 24 кадрах/с. Свободные руки сгибаются в локтях, кость `MinerHandR` ведёт кисть и кирку, `FarmerHemL` и `FarmerHemR` управляют задней частью юбки. Для экспорта временно помести все арматуры в начало координат, сохрани активные цвета вершин и анимации Actions. Материалы и нормали в GLB не нужны.
-- **Портреты.** После изменения внешности запусти [portraits.py](tools/portraits.py). Скрипт открывает `tools/workers.blend`, отрисовывает пять портретов в [src/assets/portraits/](src/assets/portraits/) и оставляет исходник без изменений. Имена файлов совпадают с ключами моделей. Vite встраивает WebP в интерфейс через `?inline`, в том числе для автономной сборки.
+- **Примерка.** [wardrobe.py](tools/wardrobe.py) собирает [пять комплектов](docs/units/outfits.glb) по одному мешу на персонажа, экспортирует библиотеку, обновляет [общий вид](docs/units/outfits.webp), [вид сзади](docs/units/outfits-back.webp), [смешанные комплекты](docs/units/outfits-mixed.webp), [анимацию](docs/units/outfits-walk.webp) и [демонстрационные портреты](docs/units/outfit-portraits/). [walk_webp.py](tools/walk_webp.py) собирает циклы WebP для `wardrobe.py` и `base_walk.py`. При запуске с `-- --game` скрипт экспортирует [игровой GLB](src/assets/wardrobe.glb) с локальными поворотами занятых рук и тремя анимациями `TrousersWalk`, `SkirtWalk` и `FemaleWalk`. Обе версии библиотеки собираются из `Wardrobe` без сохранения временных правок в Blender.
+- **Исходные рабочие.** В [исходной позе](docs/units/workers.png) лесоруб держит топор, рудокоп — кирку, у фермерки руки свободны. У каждого один меш с цветами вершин. [Цикл ходьбы](docs/units/workers-walk.webp) занимает кадры 0–24 при 24 кадрах/с. Свободные руки сгибаются в локтях, кость `MinerHandR` ведёт кисть и кирку, `FarmerHemL` и `FarmerHemR` управляют задней частью юбки. Для экспорта временно помести все арматуры в начало координат, сохрани активные цвета вершин и анимации Actions. Материалы и нормали в GLB не нужны.
+- **Портреты и иконки.** [portraits.py](tools/portraits.py) собирает стартовые комплекты из сцены `Wardrobe` и рендерит пять портретов 192 × 192 в [src/assets/portraits/](src/assets/portraits/). [item_icons.py](tools/item_icons.py) рендерит [атлас](src/assets/items.webp) и [список ключей](src/assets/items.json). При добавлении вещей сверяй `ItemDefinition.icon` с ключом меша в атласе. Портреты и атлас встраиваются через `?inline`, включая автономную сборку.
 - **Окружение.** Генератор [scenery.py](tools/scenery.py) при запуске перезаписывает `tools/scenery.blend` и `src/assets/scenery.glb`. [Foliage](src/threeApp/scene/Foliage.ts) использует из этой библиотеки модели `BerryBush`, `ClayDeposit`, `IronDeposit`, `GoldDeposit` и их упрощённые варианты с суффиксом `Low`. Геометрия моделей общая для всех карт. Деревья и обычные валуны создаются программно.
 
 Команды для экспорта исходной позы и ходьбы базовых тел из корня проекта в PowerShell
@@ -84,10 +88,12 @@
 & 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/wardrobe.py
 ```
 
-Команда для обновления игровых портретов из корня проекта в PowerShell
+Команды для обновления игровой библиотеки, портретов и иконок из корня проекта в PowerShell
 
 ```powershell
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/wardrobe.py -- --game
 & 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/portraits.py
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/item_icons.py
 ```
 
 Команда для повторной генерации окружения из корня проекта в PowerShell
@@ -99,8 +105,9 @@
 ## Проверки и сборка
 
 - `npm run typecheck` проверяет типы приложения и воркеров по [tsconfig.app.json](tsconfig.app.json) и [tsconfig.worker.json](tsconfig.worker.json).
-- `npm test` запускает тесты Node.js. Тесты персонажей и движения читают `src/assets/workers.glb` напрямую. [workers.test.ts](test/workers.test.ts) также проверяет имена, характеристики и портреты отряда, состав и масштаб `docs/units/base-bodies.glb`, совместимость скелетов и опору стоп при ходьбе в `docs/units/base-walk.glb`. [sources.test.ts](test/sources.test.ts) проверяет `scenery.glb`, размещение, запасы и выбор объектов.
+- `npm test` запускает тесты Node.js. Тесты движения используют `src/assets/wardrobe.glb`. Сравнение с исходной пятёркой использует `src/assets/workers.glb`. [workers.test.ts](test/workers.test.ts) также проверяет имена, характеристики и портреты отряда, состав и масштаб `docs/units/base-bodies.glb`, совместимость скелетов и опору стоп при ходьбе в `docs/units/base-walk.glb`. [sources.test.ts](test/sources.test.ts) проверяет `scenery.glb`, размещение, запасы и выбор объектов.
 - [inventory.test.ts](test/inventory.test.ts) проверяет личные вещи, замену, снятие, удаление и отказ без изменения состояния. [movement.test.ts](test/movement.test.ts) проверяет в том числе двух жителей с одной моделью и смену экипировки на ходу.
+- [assembly.test.ts](test/assembly.test.ts) проверяет игровую библиотеку, иконки, совпадение пяти сборок с `outfits.glb` во всех 24 кадрах, повторное использование и освобождение геометрии.
 - [wardrobe.test.ts](test/wardrobe.test.ts) сравнивает скелеты библиотеки с `base-walk.glb`, каталог с `wardrobe.glb` и стартовые комплекты с `outfits.glb`. Проверяет слоты, закрытые участки тела, объединение деталей, общий материал, портреты и ходьбу собранной пятёрки.
 - `npm run build` проверяет типы, собирает сайт в `dist/` и создаёт автономный файл `dist/kingdoms.html` для открытия через `file://`.
 

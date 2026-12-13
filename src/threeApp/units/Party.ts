@@ -1,6 +1,5 @@
 import * as T from 'three';
-import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
-import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import type { DressedModel, Wardrobe } from './Wardrobe.ts';
 import { Residents, type UnitId } from '../../core/Residents.ts';
 import { startingResidents } from '../../core/StartingResidents.ts';
 import type { ClickAction } from '../interaction/InputManager';
@@ -14,14 +13,10 @@ const speed = 1.65,
 type PartyMap = NavigationGrid & { step: number; start: Pick<StartingParty, 'workers' | 'yaw'> };
 type Markers = Record<'selection' | 'destination', T.IUniform<T.Vector3>>;
 
-export interface Unit {
+export interface Unit extends DressedModel {
   readonly id: UnitId;
+  readonly initialPortrait: string;
   name: UnitName;
-  mesh: T.SkinnedMesh;
-  rig: T.Object3D;
-  mixer: T.AnimationMixer;
-  walk: T.AnimationAction;
-  restYaw: number;
   weight: number;
   path: PointXZ[];
 }
@@ -35,7 +30,7 @@ function advance(unit: Unit, dt: number, at: HeightSampler): boolean {
     const dx = path[0].x - p.x,
       dz = path[0].z - p.z;
     const length = Math.hypot(dx, dz);
-    const angle = Math.atan2(dx, dz) - unit.restYaw - rig.rotation.y;
+    const angle = Math.atan2(dx, dz) - rig.rotation.y;
     const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
     rig.rotation.y += T.MathUtils.clamp(turn, -dt * 10, dt * 10);
     step = Math.min(length, speed * dt * Math.max(0, Math.cos(turn)));
@@ -59,8 +54,9 @@ function advance(unit: Unit, dt: number, at: HeightSampler): boolean {
 /** Отряд принадлежит конкретной карте и освобождается вместе с ней. */
 export class Party {
   public readonly root = new T.Group();
-  public readonly residents = new Residents();
+  public readonly residents: Residents;
   public readonly units: Unit[];
+  private readonly wardrobe: Wardrobe;
   private readonly env: PartyMap;
   private readonly at: HeightSampler;
   private readonly paint: T.Material;
@@ -69,39 +65,25 @@ export class Party {
   private readonly head = new T.Vector3();
   private current: Unit | null = null;
 
-  constructor(env: PartyMap, at: HeightSampler, models: GLTF, paint: T.Material, uniforms: Markers) {
+  constructor(env: PartyMap, at: HeightSampler, wardrobe: Wardrobe, paint: T.Material, uniforms: Markers) {
     this.env = env;
     this.at = at;
     this.paint = paint;
     this.uniforms = uniforms;
+    this.wardrobe = wardrobe;
+    this.residents = new Residents(wardrobe.available);
+    const byId = new Map<UnitId, Unit>();
     this.units = env.start.workers.map(({ name, x, y, z }) => {
-      const template = models.scene.getObjectByName(name + 'Rig');
-      if (!template) throw new Error('Не найден скелет ' + name);
-      // У жителей с одной моделью общая геометрия, но разные скелеты и фазы шага.
-      const rig = clone(template);
-      const mesh = rig.getObjectByName(name);
-      if (!(mesh instanceof T.SkinnedMesh)) throw new Error('Не найдена модель ' + name);
-      this.root.add(rig);
-      rig.position.set(x, y - 0.018, z);
-      rig.rotation.y = env.start.yaw;
-      mesh.material = paint;
-      mesh.castShadow = mesh.receiveShadow = true;
-      const mixer = new T.AnimationMixer(rig);
-      const clip = T.AnimationClip.findByName(models.animations, name + 'Walk');
-      if (!clip) throw new Error('Не найдена анимация ' + name + 'Walk');
-      const walk = mixer.clipAction(clip).setEffectiveWeight(0).play();
-      return {
-        id: this.residents.create(startingResidents[roster[name].resident]),
-        name,
-        mesh,
-        rig,
-        mixer,
-        walk,
-        restYaw: T.MathUtils.degToRad(roster[name].facing),
-        weight: 0,
-        path: [],
-      };
+      const id = this.residents.create(startingResidents[roster[name].resident]);
+      const model = wardrobe.create(this.residents.get(id)!, paint);
+      model.rig.position.set(x, y - 0.018, z);
+      model.rig.rotation.y = env.start.yaw + T.MathUtils.degToRad(roster[name].facing);
+      this.root.add(model.rig);
+      const unit: Unit = { id, name, ...model, initialPortrait: model.outfit.portraitKey, weight: 0, path: [] };
+      byId.set(id, unit);
+      return unit;
     });
+    this.residents.onAppearanceChange = (resident) => wardrobe.dress(byId.get(resident.id)!, resident);
   }
 
   public get selected(): Unit | null {
@@ -185,10 +167,9 @@ export class Party {
   }
 
   public dispose(): void {
-    for (const { mesh, mixer } of this.units) {
-      mixer.stopAllAction();
-      mesh.skeleton.dispose();
-    }
+    this.residents.onAppearanceChange = undefined;
+    for (const unit of this.units) this.wardrobe.dispose(unit);
+    this.wardrobe.clearUnused();
     this.paint.dispose();
   }
 }

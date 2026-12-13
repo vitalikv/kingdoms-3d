@@ -5,6 +5,8 @@ import { WorkerManager } from '@/threeApp/worker/WorkerManager';
 import type { OrderState, WorkerToMainMsg } from '@/threeApp/worker/WorkerTypes';
 import { bindResourceBar, showSource } from './ResourceBar';
 import { showUnit } from './UnitCard';
+import { InventoryPanel } from './InventoryPanel';
+import { StylePicker } from './StylePicker';
 
 const sizes = ['Малая', 'Средняя', 'Большая'];
 
@@ -23,6 +25,8 @@ export class UiMain extends ContextSingleton {
   private readonly seed = element<HTMLInputElement>('#seed');
   private readonly settings: MapSettings = { type: 0, size: SIZES[1], seed: Number(this.seed.value) };
   private readonly worker = WorkerManager.inst();
+  private readonly inventory = new InventoryPanel((msg) => this.worker.send(msg));
+  private readonly stylePicker = new StylePicker((msg) => this.worker.send(msg));
   private showPopulation!: ReturnType<typeof bindResourceBar>;
   private readonly orderText: Record<OrderState, string> = {
     blocked: 'Сюда нельзя пройти',
@@ -32,6 +36,7 @@ export class UiMain extends ContextSingleton {
   private requestId = 0;
   private openWhenReady = false;
   private overview = false;
+  private pointerOnLeft = false;
 
   public init(): void {
     try {
@@ -70,7 +75,12 @@ export class UiMain extends ContextSingleton {
         if (msg.mapId !== this.requestId) return;
         this.stage.classList.toggle('selected', !!msg.unit);
         showSource(element('#source'), msg.source);
-        showUnit(element('#unit'), msg.unit, this.orderText[msg.state]);
+        if (msg.unit && msg.inventory && !msg.result) {
+          this.stage.classList.toggle('unit-on-left', this.pointerOnLeft);
+        }
+        showUnit(element('#unit'), msg.unit, this.orderText[msg.state], msg.portrait);
+        this.inventory.update(msg);
+        this.stylePicker.update(msg.mapId, msg.unit);
         break;
       case 'error':
         this.showError(msg.message);
@@ -128,7 +138,8 @@ export class UiMain extends ContextSingleton {
   }
 
   private bindControls(): void {
-    this.canvas.addEventListener('pointerdown', ({ pointerType }) => {
+    this.canvas.addEventListener('pointerdown', ({ pointerType, offsetX }) => {
+      this.pointerOnLeft = offsetX < this.canvas.clientWidth / 2;
       this.orderText.idle = pointerType === 'mouse' ? 'ПКМ — идти · ЛКМ по земле — снять выделение' : 'Коснитесь земли';
     });
     document.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((button) => {

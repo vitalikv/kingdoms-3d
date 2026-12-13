@@ -1,5 +1,5 @@
 import * as T from 'three';
-import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import type { Wardrobe } from '../units/Wardrobe';
 import { sampler, smooth } from '../terrain/Terrain';
 import type { Environment, HeightSampler, SourceInfo } from '../terrain/TerrainTypes';
 import { obstacleRadius, sourceInfo } from '../terrain/Resources';
@@ -23,13 +23,13 @@ export class Landscape {
   private readonly tiles: TerrainTiles;
   private readonly vegetation: Foliage;
 
-  constructor(env: Environment, textures: Textures, models: GLTF, scenery: T.Object3D) {
+  constructor(env: Environment, textures: Textures, wardrobe: Wardrobe, scenery: T.Object3D) {
     this.env = env;
     this.at = sampler(env);
     this.uniforms = sharedUniforms(env, textures, this.target.texture);
     this.tiles = new TerrainTiles(this.root, env, this.uniforms);
     this.vegetation = new Foliage(this.root, env, this.uniforms, this.at, scenery);
-    this.party = new Party(env, this.at, models, workerMaterial(this.uniforms), this.uniforms);
+    this.party = new Party(env, this.at, wardrobe, workerMaterial(this.uniforms), this.uniforms);
     this.root.add(this.party.root);
   }
 

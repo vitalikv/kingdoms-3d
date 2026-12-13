@@ -7,6 +7,9 @@ import { CameraManager } from './CameraManager';
 import { Landscape } from './Landscape';
 import { loadTextures, makeSky, SUN, type Textures } from './Materials';
 import { Minimap } from './Minimap';
+import { Wardrobe } from '../units/Wardrobe';
+import type { Unit } from '../units/Party';
+import { Portraits } from './Portraits';
 
 export class RendererManager extends ContextSingleton {
   private readonly scene = new T.Scene();
@@ -14,7 +17,8 @@ export class RendererManager extends ContextSingleton {
   private renderer!: T.WebGLRenderer;
   private minimap!: Minimap;
   private textures!: Textures;
-  private models!: GLTF;
+  private wardrobe!: Wardrobe;
+  private readonly portraits = new Portraits();
   private scenery!: GLTF;
   private shadowKey = '';
   private landscape?: Landscape;
@@ -36,16 +40,16 @@ export class RendererManager extends ContextSingleton {
 
   public async loadAssets(assets: AssetUrls): Promise<void> {
     const loader = new GLTFLoader();
-    [this.textures, this.models, this.scenery] = await Promise.all([
+    [this.textures, this.wardrobe, this.scenery] = await Promise.all([
       loadTextures(assets),
-      loader.loadAsync(assets.models),
+      loader.loadAsync(assets.models).then((gltf) => new Wardrobe(gltf)),
       loader.loadAsync(assets.scenery),
     ]);
     this.scene.add(makeSky(this.textures.noise));
   }
 
   public setMap(env: Environment, type: number): Landscape {
-    const world = new Landscape(env, this.textures, this.models, this.scenery.scene);
+    const world = new Landscape(env, this.textures, this.wardrobe, this.scenery.scene);
     this.landscape?.dispose();
     this.landscape = world;
     this.scene.add(world.root);
@@ -59,6 +63,10 @@ export class RendererManager extends ContextSingleton {
     const { width, height, pixelRatio } = viewport;
     this.renderer.setDrawingBufferSize(width, height, Math.min(1.6, pixelRatio));
     CameraManager.inst().setViewport(viewport);
+  }
+
+  public portrait(unit: Unit) {
+    return this.portraits.get(this.renderer, unit);
   }
 
   /** Перед скрытием индикатора загрузки ждём первый кадр без блокировки воркера. */
@@ -102,21 +110,21 @@ export class RendererManager extends ContextSingleton {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
-  public render(time: number, dirty: boolean, walking: boolean): void {
+  public render(time: number, dirty: boolean, unitsChanged: boolean): void {
     const { renderer, scene, landscape } = this;
     if (!landscape) return;
     const view = CameraManager.inst();
     const { camera, focus, distance } = view;
 
-    if (walking) renderer.shadowMap.needsUpdate = true;
+    if (unitsChanged) renderer.shadowMap.needsUpdate = true;
     if (dirty) {
       view.update();
       this.updateLight(focus, distance);
       landscape.update(renderer, scene, camera, focus, distance);
-    } else if (walking) {
+    } else if (unitsChanged) {
       landscape.reflect(renderer, scene);
     }
-    if (view.playing && (dirty || walking)) this.minimap.draw(landscape, camera, focus);
+    if (view.playing && (dirty || unitsChanged)) this.minimap.draw(landscape, camera, focus);
     landscape.animate(time);
     renderer.render(scene, camera);
   }

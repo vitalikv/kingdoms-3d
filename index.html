@@ -72,70 +72,136 @@
           <div id="map-name"></div>
         </div>
         <section id="unit" aria-label="Выбранный персонаж" hidden>
-          <div class="unit-header">
-            <img id="unit-portrait" alt="" width="76" height="76">
-            <div class="unit-info" aria-live="polite">
-              <strong id="unit-name"></strong>
-              <div id="unit-role"></div>
-              <div class="unit-health" title="Здоровье">
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path fill="#ed6456" stroke="#ffab89" d="M12 21 3 12Q-1 6 5 3.5 9 2 12 6q3-4 7-2.5Q25 6 21 12Z"/>
-                  <path fill="#ffb38b" stroke="none" d="M4 10Q3 4 9 5L6 7Z"/>
-                </svg>
-                <progress aria-label="Здоровье"></progress>
-                <span id="unit-hp"></span>
+          <div id="profile">
+            <div class="unit-header">
+              <button id="edit-style" type="button" aria-haspopup="dialog" title="Изменить внешность" aria-label="Изменить внешность">
+                <img id="unit-portrait" class="unit-photo" alt="" width="76" height="76">
+                <canvas id="unit-preview" class="unit-photo" width="192" height="192" aria-hidden="true" hidden></canvas>
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4M5 15l4 4"/></svg>
+              </button>
+              <div class="unit-info" aria-live="polite">
+                <strong id="unit-name"></strong>
+                <div id="unit-role"></div>
+                <div class="unit-health" title="Здоровье">
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path fill="#ed6456" stroke="#ffab89" d="M12 21 3 12Q-1 6 5 3.5 9 2 12 6q3-4 7-2.5Q25 6 21 12Z"/>
+                    <path fill="#ffb38b" stroke="none" d="M4 10Q3 4 9 5L6 7Z"/>
+                  </svg>
+                  <progress aria-label="Здоровье"></progress>
+                  <span id="unit-hp"></span>
+                </div>
               </div>
             </div>
+            <button id="unit-close" type="button" aria-label="Снять выделение" title="Снять выделение · Esc">
+              <svg aria-hidden="true"><use href="#close"/></svg>
+            </button>
+            <div id="unit-tabs" role="group" aria-label="Сведения о жителе">
+              <button type="button" aria-controls="unit-stats" aria-pressed="true">Характеристики</button>
+              <button type="button" aria-controls="inventory" aria-pressed="false">Инвентарь</button>
+            </div>
+            <dl id="unit-stats" class="unit-stats">
+              <div>
+                <dt>
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path fill="#e99c51" d="m2 18 2-9 4-6 5 1 1 4-5 1-1 5q2-3 5-2 5-6 9 1v5q-8 7-20 0Z"/>
+                    <path fill="#ffda8b" d="m4 13 1-4 4-5 3 1-4 2ZM9 15q2-3 5-2 3-5 7 0-5-2-6 3-3-3-6-1Z"/>
+                  </svg>
+                  Сила
+                </dt>
+                <dd><b id="unit-strength"></b> / 10</dd>
+              </div>
+              <div>
+                <dt>
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path fill="#81d4d7" d="M5 18Q4 5 22 2l-1 6-5 3 4-1-3 5-5 1 3 1q-3 3-10 1Z"/>
+                    <path fill="#cef5ef" d="M5 18Q4 5 22 2 12 8 5 18Z"/>
+                    <path stroke="#e0f6e8" stroke-width="1.7" d="M2 22 16 8"/>
+                  </svg>
+                  Ловкость
+                </dt>
+                <dd><b id="unit-agility"></b> / 10</dd>
+              </div>
+              <div>
+                <dt>
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path fill="#8fc46a" d="M12 1q4 3 9 4v6q0 7-9 12-9-5-9-12V5q5-1 9-4Z"/>
+                    <path fill="#477e5c" d="M12 4 19 7v4q0 5-7 9Z"/>
+                    <path fill="#e8eda4" d="m12 6 1.5 4 3.5 1.5-3.5 1.5-1.5 4-1.5-4L7 11.5l3.5-1.5Z"/>
+                  </svg>
+                  Выносливость
+                </dt>
+                <dd><b id="unit-endurance"></b> / 10</dd>
+              </div>
+              <div>
+                <dt>
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path fill="#9ea8ee" d="M1 6q7-1 11 2 4-3 11-2v14q-7-2-11 1-4-3-11-1Z"/>
+                    <path fill="#ffedc3" d="M3 3q5 0 8.5 3v12Q8 15 3 16Zm18 0q-5 0-8.5 3v12q3.5-3 8.5-2Z"/>
+                    <path fill="#cb6f4a" d="M16 4 19 3v9l-1.5-1L16 13Z"/>
+                  </svg>
+                  Интеллект
+                </dt>
+                <dd><b id="unit-intelligence"></b> / 10</dd>
+              </div>
+            </dl>
+            <div id="order" role="status"></div>
           </div>
-          <button id="unit-close" type="button" aria-label="Снять выделение" title="Снять выделение · Esc">
-            <svg aria-hidden="true"><use href="#close"/></svg>
-          </button>
-          <dl class="unit-stats">
-            <div>
-              <dt>
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path fill="#e99c51" d="m2 18 2-9 4-6 5 1 1 4-5 1-1 5q2-3 5-2 5-6 9 1v5q-8 7-20 0Z"/>
-                  <path fill="#ffda8b" d="m4 13 1-4 4-5 3 1-4 2ZM9 15q2-3 5-2 3-5 7 0-5-2-6 3-3-3-6-1Z"/>
-                </svg>
-                Сила
-              </dt>
-              <dd><b id="unit-strength"></b> / 10</dd>
+          <section id="inventory" aria-label="Инвентарь">
+            <div class="storage">
+              <div>
+                <h2 id="equipped-label">
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M5 17V9a7 7 0 0 1 14 0v8l-5 4v-7l5-3M5 11l5 3v7zM12 2v7M4 10h16"/>
+                  </svg>
+                  Экипировка
+                </h2>
+                <div id="equipped" class="items" role="group" aria-labelledby="equipped-label"></div>
+              </div>
+              <div>
+                <h2 id="backpack-label">
+                  <svg aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M9 5V3h6v2M5 20V8l2-3h10l2 3v12l-2 1H7zM5 9l7 3 7-3M12 11v4M5 12H2v6h3M19 12h3v6h-3"/>
+                  </svg>
+                  Рюкзак <small id="item-count"></small>
+                </h2>
+                <div id="backpack" class="items" role="group" aria-labelledby="backpack-label"></div>
+              </div>
             </div>
-            <div>
-              <dt>
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path fill="#81d4d7" d="M5 18Q4 5 22 2l-1 6-5 3 4-1-3 5-5 1 3 1q-3 3-10 1Z"/>
-                  <path fill="#cef5ef" d="M5 18Q4 5 22 2 12 8 5 18Z"/>
-                  <path stroke="#e0f6e8" stroke-width="1.7" d="M2 22 16 8"/>
-                </svg>
-                Ловкость
-              </dt>
-              <dd><b id="unit-agility"></b> / 10</dd>
+            <div class="item-actions">
+              <div role="status">
+                <strong id="item-name"></strong>
+                <span id="item-detail"></span>
+              </div>
+              <button id="item-remove" type="button" aria-label="Удалить из рюкзака" title="Удалить из рюкзака">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
+              </button>
+              <button id="item-action" class="gold-button" type="button"></button>
+              <button id="item-add" type="button" aria-haspopup="dialog"><span aria-hidden="true">+</span> Добавить</button>
             </div>
-            <div>
-              <dt>
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path fill="#8fc46a" d="M12 1q4 3 9 4v6q0 7-9 12-9-5-9-12V5q5-1 9-4Z"/>
-                  <path fill="#477e5c" d="M12 4 19 7v4q0 5-7 9Z"/>
-                  <path fill="#e8eda4" d="m12 6 1.5 4 3.5 1.5-3.5 1.5-1.5 4-1.5-4L7 11.5l3.5-1.5Z"/>
-                </svg>
-                Выносливость
-              </dt>
-              <dd><b id="unit-endurance"></b> / 10</dd>
+          </section>
+          <dialog id="style-picker" aria-labelledby="style-title">
+            <header>
+              <h2 id="style-title">Внешность</h2>
+              <button type="button" aria-label="Закрыть настройки внешности"><svg aria-hidden="true"><use href="#close"/></svg></button>
+            </header>
+            <form>
+              <fieldset><legend>Причёска</legend><div id="hair-options"></div></fieldset>
+              <fieldset><legend>Борода</legend><div id="beard-options"></div></fieldset>
+              <button class="gold-button" type="submit">Применить</button>
+            </form>
+          </dialog>
+          <dialog id="catalog" aria-labelledby="catalog-title">
+            <header>
+              <h2 id="catalog-title">Добавить в рюкзак</h2>
+              <button id="catalog-close" type="button" aria-label="Закрыть каталог"><svg aria-hidden="true"><use href="#close"/></svg></button>
+            </header>
+            <div class="catalog-filter">
+              <input id="item-search" type="search" aria-label="Поиск предметов" placeholder="Поиск по названию" autocomplete="off">
+              <label><input id="compatible" type="checkbox" checked>Только подходящие</label>
             </div>
-            <div>
-              <dt>
-                <svg aria-hidden="true" viewBox="0 0 24 24">
-                  <path fill="#9ea8ee" d="M1 6q7-1 11 2 4-3 11-2v14q-7-2-11 1-4-3-11-1Z"/>
-                  <path fill="#ffedc3" d="M3 3q5 0 8.5 3v12Q8 15 3 16Zm18 0q-5 0-8.5 3v12q3.5-3 8.5-2Z"/>
-                  <path fill="#cb6f4a" d="M16 4 19 3v9l-1.5-1L16 13Z"/>
-                </svg>
-                Интеллект
-              </dt>
-              <dd><b id="unit-intelligence"></b> / 10</dd>
-            </div>
-          </dl>
-          <div id="order" role="status"></div>
+            <div id="catalog-items"></div>
+            <p id="catalog-empty" hidden>Подходящих вещей нет</p>
+          </dialog>
         </section>
         <div id="map-buttons">
           <button class="tool" id="center" title="К исходной точке · Home" aria-label="К исходной точке"><svg><use href="#focus"/></svg></button>

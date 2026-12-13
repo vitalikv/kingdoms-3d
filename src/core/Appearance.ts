@@ -1,7 +1,12 @@
 import { bodyZones, itemCatalog } from './ItemCatalog.ts';
 import type { Inventory } from './Inventory.ts';
 
-type MaleVariant = 'Boris' | 'Prokhor' | 'Yaroslav' | 'Ratmir';
+export const hairStyles = {
+  M: ['Boris', 'Prokhor', 'Yaroslav', 'Ratmir'],
+  F: ['Daria'],
+} as const;
+export const beardStyles = ['Boris', 'Prokhor', 'Ratmir'] as const;
+type MaleVariant = typeof hairStyles.M[number];
 type Tone = readonly [number, number, number];
 
 export type Appearance = {
@@ -12,10 +17,22 @@ export type Appearance = {
       readonly body: 'M';
       readonly face: MaleVariant;
       readonly hair: MaleVariant | null;
-      readonly beard: 'Boris' | 'Prokhor' | 'Ratmir' | null;
+      readonly beard: typeof beardStyles[number] | null;
     }
   | { readonly body: 'F'; readonly face: 'Daria'; readonly hair: 'Daria' | null; readonly beard: null }
 );
+
+export type Style = Pick<Appearance, 'hair' | 'beard'>;
+
+export function withStyle(appearance: Appearance, { hair, beard }: Style): Appearance | undefined {
+  if (appearance.body === 'F') {
+    if (beard !== null || (hair !== 'Daria' && hair !== null)) return;
+    return { ...appearance, hair };
+  }
+  if (hair === 'Daria' || (hair !== null && !hairStyles.M.includes(hair))) return;
+  if (beard !== null && !beardStyles.includes(beard)) return;
+  return { ...appearance, hair, beard };
+}
 
 // Следуем тем же правилам, что и при примерке в tools/wardrobe.py.
 // Порядок деталей не зависит от того, в какой последовательности надевали вещи.

@@ -1,5 +1,4 @@
-// Offsets are relative to the starting camera. Facing is the angle in
-// degrees baked into each model's standing pose in Blender.
+// Стартовые смещения и поворот в градусах относительно камеры.
 export const roster = {
   Woodcutter: { resident: 'Boris', facing: 15, side: -1.43, forward: 0 },
   Farmer: { resident: 'Daria', facing: -9, side: 0, forward: 0.28 },

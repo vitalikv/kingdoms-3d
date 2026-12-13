@@ -9,16 +9,25 @@ import './unit.css';
 const portraits = { Boris, Daria, Prokhor, Yaroslav, Ratmir } satisfies Record<UnitInfo['portrait'], string>;
 const years = new Intl.NumberFormat('ru-RU', { style: 'unit', unit: 'year', unitDisplay: 'long' });
 
-export function showUnit(card: HTMLElement, unit: UnitInfo | null, order: string): void {
+export function showUnit(
+  card: HTMLElement, unit: UnitInfo | null, order: string, portrait?: Uint8ClampedArray<ArrayBuffer> | null
+): void {
   card.hidden = !unit;
   if (!unit) return;
   card.querySelector('#order')!.textContent = order;
+  if (portrait !== undefined) {
+    const image = card.querySelector('img')!;
+    const preview = card.querySelector('canvas')!;
+    image.hidden = !!portrait;
+    preview.hidden = !portrait;
+    if (portrait) preview.getContext('2d')!.putImageData(new ImageData(portrait, preview.width), 0, 0);
+    else image.src = portraits[unit.portrait];
+  }
   if (card.dataset.unit === unit.id && card.dataset.version === String(unit.version)) return;
 
   card.dataset.unit = unit.id;
   card.dataset.version = String(unit.version);
   const { stats } = unit;
-  card.querySelector('img')!.src = portraits[unit.portrait];
   card.querySelector('#unit-name')!.textContent = unit.givenName;
   card.querySelector('#unit-role')!.textContent = `${professions[unit.profession]} · ${years.format(unit.age)}`;
   const bar = card.querySelector('progress')!;

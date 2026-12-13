@@ -142,7 +142,7 @@ def walk(rig, body, parts):
     rig.animation_data.action_slot = action.slots[0]
 
 
-def export_glb(filename, rigs, catalog=False):
+def export_glb(filename, rigs, catalog=False, game=False):
     bpy.ops.object.select_all(action="DESELECT")
     for rig, prefix in rigs:
         rig.data.pose_position = "POSE"
@@ -155,7 +155,7 @@ def export_glb(filename, rigs, catalog=False):
             bone.name = prefix + "_" + bone.name
     bpy.context.scene.frame_set(0)
     bpy.ops.export_scene.gltf(
-        filepath=str(output / filename),
+        filepath=str((root / "src" / "assets" if game else output) / filename),
         use_active_scene=True,
         use_selection=True,
         export_animations=True,
@@ -168,18 +168,43 @@ def export_glb(filename, rigs, catalog=False):
         export_attributes=catalog,
         export_extras=True,
         export_normals=False,
+        export_materials="NONE" if game else "EXPORT",
         export_vertex_color="ACTIVE",
     )
 
 
-def export_parts():
+def game_poses(rig):
+    # Non-root glTF joints keep the local axes of their Blender parents.
+    # Bake the local rotations once, including the rest transform of each bone.
+    for part in rig.children:
+        if not part["slot"].startswith("Grip"):
+            continue
+        grip_pose(rig, part)
+        side = part["slot"][-1]
+        for segment in ("UpperArm", "Forearm", "Hand"):
+            pose = rig.pose.bones[segment + "_" + side]
+            rest = pose.bone.parent.matrix_local.inverted() @ pose.bone.matrix_local
+            q = (rest.to_quaternion() @ pose.rotation_quaternion).normalized()
+            part[segment] = [q.x, q.y, q.z, q.w]
+            pose.matrix_basis = Matrix.Identity(4)
+        del part["upper"], part["fore"]
+
+
+def export_parts(game=False):
     bpy.context.window.scene = library
     rigs = []
     for kind in KINDS.values():
         rig = library.objects["Parts" + kind]
         rig.location.x = 0
+        if game:
+            game_poses(rig)
+            if kind == "Female":
+                # The skirt and the linen shorts have different cloth motion.
+                track = rig.animation_data.nla_tracks.new()
+                track.strips.new("FemaleWalk", 0, bpy.data.actions["FemaleWalk"])
+                track.mute = True
         rigs.append((rig, kind))
-    export_glb("wardrobe.glb", rigs, catalog=True)
+    export_glb("wardrobe.glb", rigs, catalog=True, game=game)
 
 
 def build(outfits):
@@ -211,16 +236,16 @@ def still(file):
     bpy.ops.render.render(write_still=True, scene=scene.name)
 
 
-def portraits(actors):
-    directory = output / "outfit-portraits"
+def portraits(actors, directory=output / "outfit-portraits", filenames=None, size=384):
     directory.mkdir(exist_ok=True)
     scene.render.film_transparent = True
     scene.objects["Backdrop"].hide_render = True
     scene.render.image_settings.color_mode = "RGBA"
     for name, (rig, body, _) in actors.items():
-        camera(384, 384, 0.52, 1.535 if body == "F" else 1.645, 0.065)
+        camera(size, size, 0.52, 1.535 if body == "F" else 1.645, 0.065)
         scene.camera.location.x = rig.location.x
-        still(directory / f"{name}.webp")
+        filename = filenames[name] if filenames else name
+        still(directory / f"{filename}.webp")
     scene.render.film_transparent = False
     scene.objects["Backdrop"].hide_render = False
     scene.render.image_settings.color_mode = "RGB"
@@ -253,26 +278,39 @@ scene.render.resolution_percentage = 100
 scene.render.image_settings.file_format = "WEBP"
 scene.render.image_settings.color_mode = "RGB"
 scene.render.image_settings.quality = 94
-render_images = "--glb-only" not in sys.argv
-if render_images:
-    render_variants()
-actors = build({name: outfit(name) for name in LOOKS})
-positions = [-2.54, -1.32, -0.22, 1.21, 2.37]
-layout(actors, positions, [14, -10, -10, 15, -14])
-if render_images:
-    portraits(actors)
-    camera(2880, 1000, 6.20)
-    still("outfits.webp")
-    layout(actors, [-2.35, -1.14, 0.13, 1.22, 2.44], [180] * 5)
-    still("outfits-back.webp")
-    layout(actors, positions, [14, -10, -10, 15, -14])
 
-for rig, body, parts in actors.values():
-    walk(rig, body, parts)
-export_glb("outfits.glb", [(rig, name) for name, (rig, _, _) in actors.items()])
-if render_images:
-    scene.cycles.samples = 12
-    scene.render.image_settings.quality = 91
-    camera(2048, 704, 6.28, 0.925)
-    render_cycle(scene, output / "outfits-walk.webp")
-export_parts()
+
+def starters():
+    actors = build({name: outfit(name) for name in LOOKS})
+    layout(actors, [-2.54, -1.32, -0.22, 1.21, 2.37], [14, -10, -10, 15, -14])
+    return actors
+
+
+def previews(render_images):
+    if render_images:
+        render_variants()
+    actors = starters()
+    if render_images:
+        portraits(actors)
+        camera(2880, 1000, 6.20)
+        still("outfits.webp")
+        layout(actors, [-2.35, -1.14, 0.13, 1.22, 2.44], [180] * 5)
+        still("outfits-back.webp")
+        layout(actors, [-2.54, -1.32, -0.22, 1.21, 2.37], [14, -10, -10, 15, -14])
+
+    for rig, body, parts in actors.values():
+        walk(rig, body, parts)
+    export_glb("outfits.glb", [(rig, name) for name, (rig, _, _) in actors.items()])
+    if render_images:
+        scene.cycles.samples = 12
+        scene.render.image_settings.quality = 91
+        camera(2048, 704, 6.28, 0.925)
+        render_cycle(scene, output / "outfits-walk.webp")
+    export_parts()
+
+
+if __name__ == "__main__":
+    if "--game" in sys.argv:
+        export_parts(game=True)
+    else:
+        previews("--glb-only" not in sys.argv)

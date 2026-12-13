@@ -3,7 +3,7 @@ import grass from '@/assets/sparse_grass_diff_1k.jpg';
 import scree from '@/assets/gray_rocks_diff_1k.jpg';
 import cliff from '@/assets/rocky_terrain_diff_1k.jpg';
 import rock from '@/assets/rock_3_diff_1k.jpg';
-import models from '@/assets/workers.glb?url';
+import models from '@/assets/wardrobe.glb?url';
 import scenery from '@/assets/scenery.glb?url';
 import RenderWorker from './RenderWorker.ts?worker';
 import type { MainToWorkerMsg, WorkerToMainMsg, PointerMessage, Viewport } from './WorkerTypes';

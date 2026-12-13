@@ -1,4 +1,4 @@
-import { visibleParts, type Appearance } from './Appearance.ts';
+import { visibleParts, withStyle, type Appearance, type Style } from './Appearance.ts';
 import { changeInventory, initialInventory } from './Inventory.ts';
 import type { Inventory, InventoryCommand, InventoryError, ItemId } from './Inventory.ts';
 import type { DefinitionId } from './ItemCatalog.ts';
@@ -46,17 +46,24 @@ export interface UnitInfo extends Profile {
   readonly id: UnitId;
   readonly version: number;
   readonly portrait: Appearance['face'];
+  readonly body: Appearance['body'];
+  readonly style: Style;
 }
 
 export type InventoryResult =
   | { ok: true; version: number; itemId: ItemId; equipmentChanged: boolean }
   | { ok: false; reason: InventoryError | 'unknownUnit' | 'staleVersion' | 'missingModel' };
 
+export type StyleResult =
+  | { ok: true; version: number }
+  | { ok: false; reason: 'unknownUnit' | 'staleVersion' | 'missingModel' | 'invalidStyle' };
+
 // Счётчики продолжаются при смене карты в том же воркере. Старые ID не переиспользуются.
 let nextUnitId = 0;
 
 /** Личные данные жителей одной карты. В сцене достаточно хранить UnitId. */
 export class Residents {
+  public onAppearanceChange?: (resident: Resident) => void;
   private readonly members = new Map<UnitId, Resident>();
   private readonly availableParts?: ReadonlySet<string>;
 
@@ -90,7 +97,22 @@ export class Residents {
 
   public info(id: UnitId): UnitInfo {
     const { version, givenName, age, profession, stats, appearance } = this.members.get(id)!;
-    return { id, version, givenName, age, profession, stats, portrait: appearance.face };
+    const { face: portrait, body, hair, beard } = appearance;
+    return { id, version, givenName, age, profession, stats, portrait, body, style: { hair, beard } };
+  }
+
+  public restyle(id: UnitId, style: Style, expectedVersion: number): StyleResult {
+    const current = this.members.get(id);
+    if (!current) return { ok: false, reason: 'unknownUnit' };
+    if (current.version !== expectedVersion) return { ok: false, reason: 'staleVersion' };
+    const appearance = style && withStyle(current.appearance, style);
+    if (!appearance) return { ok: false, reason: 'invalidStyle' };
+    if (!this.hasModels(appearance, current.inventory)) return { ok: false, reason: 'missingModel' };
+    const version = current.version + 1;
+    const next = Object.freeze({ ...current, version, appearance: Object.freeze(appearance) });
+    this.members.set(id, next);
+    this.onAppearanceChange?.(next);
+    return { ok: true, version };
   }
 
   public change(id: UnitId, command: InventoryCommand, expectedVersion?: number): InventoryResult {
@@ -108,7 +130,9 @@ export class Residents {
     }
 
     const version = current.version + 1;
-    this.members.set(id, Object.freeze({ ...current, version, inventory }));
+    const next = Object.freeze({ ...current, version, inventory });
+    this.members.set(id, next);
+    if (equipmentChanged) this.onAppearanceChange?.(next);
     return { ok: true, version, itemId, equipmentChanged };
   }
 

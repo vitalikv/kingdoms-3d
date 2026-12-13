@@ -1,5 +1,5 @@
 import { MathUtils } from 'three';
-import type { InventoryResult } from '@/core/Residents';
+import type { InventoryResult, StyleResult } from '@/core/Residents';
 import { InputManager } from '../interaction/InputManager';
 import { CameraManager } from '../scene/CameraManager';
 import { RendererManager } from '../scene/RendererManager';
@@ -30,6 +30,8 @@ class RenderWorker {
   private reducedMotion = false;
   private frameId?: number;
   private dirty = false;
+  private appearanceChanged = false;
+  private portraitKey?: string;
   private time = 0;
   private lastFrame = 0;
   private blockedTimer?: number;
@@ -72,11 +74,20 @@ class RenderWorker {
       default:
         if (!this.view.playing || !this.world || this.pending) return;
         switch (msg.type) {
+          case 'style':
           case 'inventory': {
             const { party } = this.world;
-            if (msg.mapId !== this.mapId || msg.unitId !== party.selected?.id) return;
-            const result = party.residents.change(msg.unitId, msg.command, msg.version);
+            const selected = party.selected;
+            if (!selected || msg.mapId !== this.mapId || msg.unitId !== selected.id) return;
+            const previous = selected.outfit;
+            const result = msg.type === 'style'
+              ? party.residents.restyle(msg.unitId, msg.style, msg.version)
+              : party.residents.change(msg.unitId, msg.command, msg.version);
             this.updateOrder(undefined, result);
+            if (selected.outfit !== previous) {
+              this.appearanceChanged = true;
+              this.requestFrame();
+            }
             return;
           }
           case 'north':
@@ -166,7 +177,7 @@ class RenderWorker {
     task.postMessage(request.settings);
   }
 
-  private updateOrder(blocked?: boolean, result?: InventoryResult): void {
+  private updateOrder(blocked?: boolean, result?: InventoryResult | StyleResult): void {
     if (blocked !== undefined) {
       clearTimeout(this.blockedTimer);
       this.blockedTimer = blocked ? setTimeout(() => this.updateOrder(false), 1550) : undefined;
@@ -187,7 +198,10 @@ class RenderWorker {
     this.order = { type: 'order', mapId: this.mapId, unit, state, source };
     // Маршрут меняет только подсказку. Рюкзак нужен при выборе и в ответ на команду.
     if (selected && (changed || result)) {
-      send({ ...this.order, inventory: party.residents.get(selected.id)!.inventory, result });
+      const key = selected.outfit.portraitKey;
+      const portrait = changed || this.portraitKey !== key ? this.renderer.portrait(selected) : undefined;
+      this.portraitKey = key;
+      send({ ...this.order, inventory: party.residents.get(selected.id)!.inventory, portrait, result });
     } else send(this.order);
   }
 
@@ -202,7 +216,7 @@ class RenderWorker {
     if (!this.world || this.pending) return;
     const { playing, distance } = this.view;
     const moving = playing && this.input.moving;
-    if (!this.dirty && !moving && now - this.lastFrame < 1000 / (playing ? 40 : 26)) {
+    if (!this.dirty && !this.appearanceChanged && !moving && now - this.lastFrame < 1000 / (playing ? 40 : 26)) {
       this.requestFrame();
       return;
     }
@@ -213,8 +227,9 @@ class RenderWorker {
     const walking = playing && this.world.party.update(dt);
     if (walking) this.updateOrder();
     const animateWater = !this.reducedMotion && distance <= 720;
-    if (this.dirty || moving || walking || animateWater) {
-      this.renderer.render(this.time, this.dirty || moving, walking);
+    if (this.dirty || moving || walking || this.appearanceChanged || animateWater) {
+      this.renderer.render(this.time, this.dirty || moving, walking || this.appearanceChanged);
+      this.appearanceChanged = false;
       this.dirty = false;
     }
     if (moving || walking || animateWater) this.requestFrame();

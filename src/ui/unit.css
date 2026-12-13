@@ -7,8 +7,31 @@
   font-variant-numeric:tabular-nums;
 }
 .unit-header {display:flex;align-items:center;gap:14px}
-#unit-portrait {
-  flex:none;border:1px solid #ddb771;border-radius:4px;
+#edit-style {position:relative;border-radius:4px}
+#edit-style svg {
+  position:absolute;bottom:0;right:0;width:19px;height:19px;padding:2px;
+  background:#101a19ed;color:var(--gold);border:1px solid #d5b476;border-radius:4px;
+}
+#edit-style:hover svg {background:#59452b;color:white}
+#unit #style-picker {width:min(390px,100% - 24px)}
+#style-picker fieldset {border:0;padding:0;min-width:0;margin:0 0 16px}
+#style-picker legend {padding:0;margin-bottom:8px;font-size:15px;font-weight:600;color:#f6dfa9}
+#style-picker fieldset div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#style-picker label {margin:0;position:relative;cursor:pointer;letter-spacing:0;text-transform:none;font:14px "Segoe UI",sans-serif}
+#style-picker input {position:absolute;inset:0;opacity:0;cursor:pointer}
+#style-picker span {
+  height:39px;display:flex;align-items:center;gap:8px;padding:0 9px;
+  background:#0b1413aa;border:1px solid #bba06c52;border-radius:4px;color:var(--ivory);
+}
+#style-picker span::before {
+  content:"";width:17px;height:17px;border-radius:50%;background:var(--swatch);
+  box-shadow:inset 0 1px 5px #fff3;border:1px solid #d5b4768c;
+}
+#style-picker input:checked+span {border-color:#e6bc74;background:#a5824636}
+#style-picker input:focus-visible+span {outline:2px solid #fff4cf}
+#style-picker button[type=submit] {width:100%;height:40px;border-radius:4px;font-weight:600}
+.unit-photo {
+  flex:none;width:76px;height:76px;border:1px solid #ddb771;border-radius:4px;
   background:radial-gradient(ellipse at 50% 70%,#628185,#223846 80%);
   box-shadow:0 0 0 2px #0d1919,0 2px 6px #0007;
 }
@@ -45,7 +68,7 @@
   #map-controls {gap:8px}
   #unit {--pad:10px;width:340px;padding-top:9px}
   .unit-header {gap:10px}
-  #unit-portrait {width:62px;height:62px}
+  .unit-photo {width:62px;height:62px}
   #unit-name {font-size:21px}
   #unit-role {margin:1px 0 4px;font-size:13px}
   .unit-stats {margin-top:8px;gap:4px 14px;padding:7px 0}
@@ -74,7 +97,7 @@
   #unit {padding-top:5px}
   #unit-close {top:0;right:0;width:34px;height:34px}
   .unit-header {gap:8px}
-  #unit-portrait {width:42px;height:42px}
+  .unit-photo {width:42px;height:42px}
   #unit-name {display:inline;font-size:18px}
   #unit-role {display:inline;margin-left:4px;font-size:12px}
   .unit-health {font-size:12px}
