@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { generateEnvironment } from '../src/threeApp/terrain/Environment.ts';
+import { findPath } from '../src/threeApp/terrain/Navigation.ts';
 import { AnimationMixer, Box3, LoopOnce, Mesh, SkinnedMesh, Vector3 } from 'three';
 import { SIZES, TYPES } from '../src/core/MapSettings.ts';
 import { PROP_KINDS } from '../src/threeApp/terrain/TerrainTypes.ts';
@@ -199,6 +200,8 @@ for (const [type, label] of TYPES.entries()) {
         assert.ok(Math.hypot(w.x - start.x, w.z - start.z) < 3.2);
         const cell = (Math.floor(w.z) + size / 2) * size + Math.floor(w.x) + size / 2;
         assert.equal(env.free[cell], 1, w.name);
+        const path = findPath(env, w, env.hall.entrance, start.workers.filter(other => other !== w));
+        assert.deepEqual(path?.at(-1), env.hall.entrance, w.name + ' может подойти к крыльцу');
         for (const other of start.workers.slice(0, i)) assert.ok(Math.hypot(w.x - other.x, w.z - other.z) > 1.25);
       }
       for (const tile of env.patches)

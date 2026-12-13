@@ -1,5 +1,6 @@
 import type { Ray } from 'three';
 import { obstacleRadius } from './Resources.ts';
+import { blockHall, type TownHallSite } from './TownHall.ts';
 import {
   PROP_KINDS,
   type HeightSampler,
@@ -58,7 +59,7 @@ export function terrainHit(
 
 // Each metre square must be dry at all four corners. This also keeps
 // diagonal paths out of narrow streams on the coarser 2048 terrain.
-export function walkableGrid(size: number, at: HeightSampler, patches: Record<PropKind, ArrayLike<number>>[]) {
+export function walkableGrid(size: number, at: HeightSampler, patches: Record<PropKind, ArrayLike<number>>[], hall?: TownHallSite) {
   const half = size / 2,
     free = new Uint8Array(size * size).fill(1);
   for (let j = 0; j <= size; j++)
@@ -77,6 +78,7 @@ export function walkableGrid(size: number, at: HeightSampler, patches: Record<Pr
         blockObstacle(free, size, kind, items[k], items[k + 2], items[k + 3]);
       }
     }
+  if (hall) blockHall(free, size, hall);
   return free;
 }
 

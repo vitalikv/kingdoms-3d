@@ -27,8 +27,17 @@ const sourceNames: Record<PropKind, string> = {
   gold: 'Золотая жила',
 };
 
-export function showSource(card: HTMLElement, source: SourceInfo | null): void {
-  card.hidden = !source;
+export function showSource(card: HTMLElement, source: SourceInfo | null, hallPlaces?: number): void {
+  card.hidden = !source && hallPlaces === undefined;
+  const bar = card.querySelector('progress')!;
+  bar.hidden = !source;
+  if (hallPlaces !== undefined) {
+    card.querySelector('use')!.setAttribute('href', '#res-hall');
+    card.querySelector('#source-name')!.textContent = 'Ратуша';
+    card.querySelector('#source-type')!.textContent = 'Центр поселения';
+    card.querySelector('#source-left')!.textContent = `Жилых мест · ${hallPlaces}`;
+    return;
+  }
   if (!source) return;
   const { kind, remaining, capacity } = source;
   const resource = sourceResource[kind];
@@ -36,7 +45,6 @@ export function showSource(card: HTMLElement, source: SourceInfo | null): void {
   card.querySelector('#source-name')!.textContent = sourceNames[kind];
   card.querySelector('#source-type')!.textContent = info[resource][0];
   card.querySelector('#source-left')!.textContent = `Осталось ${numbers.format(remaining)} из ${numbers.format(capacity)}`;
-  const bar = card.querySelector('progress')!;
   bar.max = capacity;
   bar.value = remaining;
 }

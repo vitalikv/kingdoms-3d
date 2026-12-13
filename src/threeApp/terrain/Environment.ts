@@ -1,6 +1,7 @@
 import { createMap, elevation, randomGenerator, sampler, smooth, TILE } from './Terrain.ts';
 import { blockObstacle, walkableGrid } from './Navigation.ts';
-import { capacity, obstacleRadius } from './Resources.ts';
+import { capacity, isTree, obstacleRadius } from './Resources.ts';
+import { hallClearance, hallSite, levelHallSite, type TownHallSite } from './TownHall.ts';
 import { roster, partyRadius, unitNames } from '../units/Roster.ts';
 import type { MapSettings } from '../../core/MapSettings.ts';
 import {
@@ -49,7 +50,7 @@ function surface(map: TerrainMap, grid: HeightGrid) {
 
 // The menu looks at a river or lake. Find a nearby dry, level clearing
 // for the party, using the same triangles that will be drawn underfoot.
-function startingParty(grid: HeightGrid, startX: number, type: number): StartingParty {
+function startingParty(grid: HeightGrid, startX: number, type: number) {
   const at = sampler(grid);
   const yaw = [-0.24, -0.78, 0.74][type],
     c = Math.cos(yaw),
@@ -64,10 +65,19 @@ function startingParty(grid: HeightGrid, startX: number, type: number): Starting
   function consider(dx: number, dz: number) {
     const u = startX + dx,
       h = at(u, dz);
-    if (h < 1.6) return;
+    if (h < 1.6 || Math.max(Math.abs(u), Math.abs(dz)) > grid.size / 2 - 24) return;
     let rise = 0;
     for (const i of [-2, 0, 2]) for (const j of [-2, 0, 2]) rise = Math.max(rise, Math.abs(at(u + i, dz + j) - h));
-    const score = Math.hypot(dx, dz) + rise * 45;
+    let score = Math.hypot(dx, dz) + rise * 45;
+    if (score >= best) return;
+    const hall = hallSite({ x: u, z: dz }, yaw, at);
+    let slope = 0;
+    for (let i = -6; i <= 6; i += 2) for (let j = -6; j <= 6; j += 2) {
+      const y = at(hall.x + i, hall.z + j);
+      if (y < 0.4) return;
+      slope = Math.max(slope, Math.abs(y - hall.y));
+    }
+    score += 12 * slope + 6 * Math.abs(h - hall.y);
     if (score >= best) return;
     // Check the whole navigation cell under each member of the party.
     for (const p of formation) {
@@ -89,8 +99,10 @@ function startingParty(grid: HeightGrid, startX: number, type: number): Starting
     }
   }
   if (!Number.isFinite(best)) throw new Error('No dry starting area');
+  const hall = hallSite({ x, z }, yaw, at);
+  levelHallSite(grid, hall);
   const workers = formation.map(({ name, dx, dz }) => ({ name, x: x + dx, y: at(x + dx, z + dz), z: z + dz }));
-  return { x, z, yaw, workers };
+  return { start: { x, z, yaw, workers }, hall };
 }
 
 function byKind<T>(create: (kind: PropKind) => T): Record<PropKind, T> {
@@ -99,7 +111,7 @@ function byKind<T>(create: (kind: PropKind) => T): Record<PropKind, T> {
   return result;
 }
 
-function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, start: StartingParty) {
+function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, start: StartingParty, hall: TownHallSite) {
   const { size, step, n, seed, type } = map;
   const { cells } = grid;
   const at = sampler(grid);
@@ -113,6 +125,8 @@ function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, st
   const random = randomGenerator(seed * 101 + 27);
   const sx = Math.sin(start.yaw),
     sz = Math.cos(start.yaw);
+  const approach = Math.atan2(start.x - hall.x, start.z - hall.z);
+  const ax = Math.sin(approach), az = Math.cos(approach);
   const stride = cells + 1;
   const cell = (x: number, z: number) =>
     Math.round((x + size / 2) / step) + stride * Math.round((z + size / 2) / step);
@@ -125,9 +139,14 @@ function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, st
       dz = z - start.z;
     const clearance = kind === 'rock' ? partyRadius + scale + 1.2 : 7;
     if (dx * dx + dz * dz < clearance * clearance) return false;
-    // The camera is farther back on portrait screens.
+    if (Math.abs(x - hall.x) < 14 && Math.abs(z - hall.z) < 14) {
+      const margin = isTree(kind) ? 2 + scale * 0.28 : 1.8 + scale;
+      if (hallClearance(hall, x, z) < margin) return false;
+    }
+    // На узком экране камера смотрит через отряд прямо на ратушу.
     const along = dx * sx + dz * sz;
     if (kind !== 'rock' && along > 0 && along < 23 && Math.abs(dx * sz - dz * sx) < 4) return false;
+    if (isTree(kind) && along > 0 && along < 28 && Math.abs(dx * az - dz * ax) < 4.4) return false;
     const patch = patches[Math.floor((x + size / 2) / span) + count * Math.floor((z + size / 2) / span)];
     patch[kind].push(x, h, z, scale, angle, tint);
     const radius = ((kind === 'pine' ? 0.31 : kind === 'birch' ? 0.47 : 1.4) * scale) / step;
@@ -177,7 +196,7 @@ function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, st
     }
 
   // Сетка леса и валунов позволяет проверять свободное место через границы участков.
-  const free = walkableGrid(size, at, patches);
+  const free = walkableGrid(size, at, patches, hall);
   scatterSources(map, start, at, free, plant);
   const tiles = patches.map((patch) => {
     const items = byKind((kind) => new Float32Array(patch[kind]));
@@ -264,9 +283,9 @@ function scatterSources(
 export function generateEnvironment(settings: MapSettings): Environment {
   const map = createMap(settings);
   const grid = elevation(map);
-  const field = surface(map, grid);
   const startX = map.type === 0 ? map.river(0) : map.type === 1 ? -37 : 0;
-  const start = startingParty(grid, startX, map.type);
-  const { patches, free } = scatter(map, grid, field, start);
-  return { ...grid, field, patches, startX, start, free };
+  const { start, hall } = startingParty(grid, startX, map.type);
+  const field = surface(map, grid);
+  const { patches, free } = scatter(map, grid, field, start, hall);
+  return { ...grid, field, patches, startX, start, hall, free };
 }

@@ -6,7 +6,7 @@ import { partyRadius } from '../units/Roster.ts';
 import type { Viewport } from '../worker/WorkerTypes';
 
 interface CameraTerrain {
-  env: Pick<Environment, 'size' | 'start' | 'startX'>;
+  env: Pick<Environment, 'size' | 'start' | 'startX'> & Partial<Pick<Environment, 'hall'>>;
   at: HeightSampler;
 }
 
@@ -26,6 +26,7 @@ export class CameraManager extends ContextSingleton {
   private pitch = 0.71;
   private yaw = -0.48;
   private mountain = false;
+  private hall?: Environment['hall'];
 
   public get playing(): boolean {
     return this.inGame;
@@ -35,9 +36,10 @@ export class CameraManager extends ContextSingleton {
     return this.viewport.width <= 760 && this.viewport.height > 540;
   }
 
-  public setMap(world: CameraTerrain, type: number): void {
+  public setMap(world: CameraTerrain, type: number, benchmark = false): void {
     this.world = world;
     this.mountain = type === 2;
+    this.hall = benchmark ? undefined : world.env.hall;
     this.reset(this.overview);
   }
 
@@ -77,6 +79,15 @@ export class CameraManager extends ContextSingleton {
     // Оставляем запас по краям кадра для всего отряда на узких экранах.
     const partyDistance = (partyRadius + 1) / (camera.aspect * Math.tan(degToRad(camera.fov / 2)));
     this.distance = playing ? Math.max(7.5, partyDistance) : mountain ? 188 : mobile ? 157 : 129;
+    if (playing && this.hall) {
+      focus.set(lerp(x, this.hall.x, .43), 0, lerp(z, this.hall.z, .43));
+      this.pitch = .36;
+      // На телефоне оставляем над флагом место для трёх рядов счётчиков.
+      const { width, height } = this.viewport;
+      const portraitDistance = width < 540 && height > 540 ? 19.8 / (1 - 2 * 164 / height) : 0;
+      if (portraitDistance) this.yaw = Math.atan2(x - this.hall.x, z - this.hall.z);
+      this.distance = Math.max(26.5, 15 / camera.aspect, portraitDistance);
+    }
     if (playing) return;
 
     // Ищем вид на долину, если склон закрывает начальный ракурс.
@@ -92,9 +103,16 @@ export class CameraManager extends ContextSingleton {
     }
   }
 
-  public update(): void {
+  public update(unitSelected = false): void {
     const { camera, focus, distance, world, pitch, yaw } = this;
     const { width: w, height: h, menuRight } = this.viewport;
+    if (this.playing && this.hall) {
+      // С открытой карточкой оставляем отряд выше инвентаря. На близком
+      // плане и вне поляны сохраняем обычную высоту фокуса у земли.
+      const framing = unitSelected ? 0
+        : (1 - smooth(5, 18, Math.hypot(focus.x - this.hall.x, focus.z - this.hall.z))) * smooth(8, 24, distance);
+      focus.y = Math.max(0.2, world.at(focus.x, focus.z)) + 0.95 + 4.5 * framing;
+    }
     camera.clearViewOffset();
     if (!this.playing) {
       if (this.mobile) camera.setViewOffset(w, h, 0, h * (this.overview ? 0.239 : 0.197), w, h);

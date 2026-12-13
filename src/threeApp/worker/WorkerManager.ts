@@ -7,6 +7,7 @@ import models from '@/assets/wardrobe.glb?url';
 import lod1 from '@/assets/wardrobe-lod1.glb?url';
 import lod2 from '@/assets/wardrobe-lod2.glb?url';
 import scenery from '@/assets/scenery.glb?url';
+import hall from '@/assets/town-hall.glb?url';
 import RenderWorker from './RenderWorker.ts?worker';
 import type { MainToWorkerMsg, WorkerToMainMsg, PointerMessage, Viewport } from './WorkerTypes';
 
@@ -38,7 +39,7 @@ export class WorkerManager extends ContextSingleton {
       type: 'init',
       canvas: view,
       mini: minimap,
-      assets: { grass, scree, cliff, rock, models, scenery, lod: [lod1, lod2] },
+      assets: { grass, scree, cliff, rock, models, scenery, hall, lod: [lod1, lod2] },
       viewport: this.viewport(),
       reducedMotion: motion.matches,
     });

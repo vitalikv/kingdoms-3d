@@ -126,12 +126,15 @@ export class Party {
     this.mark();
   }
 
-  public click(caster: T.Raycaster, action: ClickAction, inspect?: (limit: number) => boolean): boolean {
+  public click(
+    caster: T.Raycaster, action: ClickAction, inspect?: (limit: number) => boolean,
+    destination?: { distance: number; point: PointXZ }
+  ): boolean {
     const hit = terrainHit(caster.ray, this.env, this.at);
-    if (action === 'command') return this.moveTo(hit);
-
     const { origin, direction } = caster.ray;
     const limit = hit?.distance ?? (direction.y < 0 ? -origin.y / direction.y : Infinity);
+    if (action === 'command') return this.moveTo(destination && destination.distance < limit ? destination.point : hit);
+
     const picked = this.pick(caster, limit + 0.02);
     if (inspect?.(Math.min(limit, picked?.distance ?? Infinity))) {
       this.current = null;

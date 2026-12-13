@@ -22,6 +22,7 @@ export class RendererManager extends ContextSingleton {
   private wardrobe!: Wardrobe;
   private readonly portraits = new Portraits();
   private scenery!: GLTF;
+  private hall!: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
   private shadowKey = '';
   private landscape?: Landscape;
   private omit?: Trial['omit'];
@@ -50,10 +51,16 @@ export class RendererManager extends ContextSingleton {
   public async loadAssets(assets: AssetUrls): Promise<void> {
     const loader = new GLTFLoader();
     this.lodUrls = assets.lod;
-    [this.textures, this.wardrobe, this.scenery] = await Promise.all([
+    [this.textures, this.wardrobe, this.scenery, this.hall] = await Promise.all([
       loadTextures(assets),
       loader.loadAsync(assets.models).then((gltf) => new Wardrobe(gltf)),
       loader.loadAsync(assets.scenery),
+      loader.loadAsync(assets.hall).then(({ scene }) => {
+        const hall = scene.getObjectByName('TownHall');
+        if (!(hall instanceof T.Mesh) || !hall.material.map) throw new Error('В модели ратуши нет меша с текстурой');
+        hall.material.map.anisotropy = 4;
+        return hall;
+      }),
     ]);
     this.scene.add(makeSky(this.textures.noise));
   }
@@ -65,13 +72,13 @@ export class RendererManager extends ContextSingleton {
 
   public setMap(env: Environment, type: number, extra?: Spawn[], levels?: T.Object3D[], detail?: SettlementSettings['detail']): Landscape {
     this.forced = detail === 'lod1' ? 1 : detail === 'lod2' ? 2 : undefined;
-    const world = new Landscape(env, this.textures, this.wardrobe, this.scenery.scene, extra, levels);
+    const world = new Landscape(env, this.textures, this.wardrobe, this.scenery.scene, this.hall, extra, levels);
     this.landscape?.dispose();
     this.landscape = world;
     this.scene.add(world.root);
     this.shadowKey = '';
     this.minimap.setMap(env);
-    CameraManager.inst().setMap(world, type);
+    CameraManager.inst().setMap(world, type, !!extra);
     return world;
   }
 
@@ -154,7 +161,7 @@ export class RendererManager extends ContextSingleton {
 
     if (unitsChanged) renderer.shadowMap.needsUpdate = true;
     if (dirty) {
-      view.update();
+      view.update(!!landscape.party.selected);
       this.updateLight(focus, distance);
       landscape.update(camera, focus, distance, this.omit !== 'reflection');
     }

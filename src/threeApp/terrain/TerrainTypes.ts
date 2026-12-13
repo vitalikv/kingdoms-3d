@@ -1,4 +1,5 @@
 import type { UnitName } from '../units/Roster.ts';
+import type { TownHallSite } from './TownHall.ts';
 
 export interface PointXZ {
   x: number;
@@ -43,4 +44,5 @@ export interface Environment extends HeightGrid, NavigationGrid {
   patches: Patch[];
   startX: number;
   start: StartingParty;
+  hall: TownHallSite;
 }

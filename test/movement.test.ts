@@ -172,6 +172,18 @@ test('причёска и борода меняются независимо о�
   party.dispose();
 });
 
+test('приказ по видимой ратуше ведёт ко входу, рельеф перед зданием перекрывает его', async () => {
+  const { party, click } = await setupParty();
+  click(0, 0, 'select');
+  const ray = new T.Raycaster(new T.Vector3(0, 7, 4), new T.Vector3(0, -1, 0));
+  const point = { x: 1, z: 2 };
+  party.click(ray, 'command', undefined, { distance: 3, point });
+  assert.deepEqual(party.selected!.path.at(-1), point);
+  party.click(ray, 'command', undefined, { distance: 6, point });
+  assert.deepEqual(party.selected!.path.at(-1), { x: 0, z: 4 });
+  party.dispose();
+});
+
 test('ЛКМ по земле снимает выделение и сохраняет маршрут, заданный ПКМ', async () => {
   const { party, click, uniforms } = await setupParty();
   const farmer = party.units[2];

@@ -5,6 +5,7 @@ import { CameraManager } from '../scene/CameraManager';
 import { RendererManager } from '../scene/RendererManager';
 import { RenderStatistics, type RenderSample } from '../scene/RenderStatistics';
 import type { Environment } from '../terrain/TerrainTypes';
+import { townHallPlaces } from '../terrain/TownHall';
 import type { Landscape } from '../scene/Landscape';
 import TerrainWorker from './TerrainWorker.ts?worker&inline';
 import type { MainToWorkerMsg, WorkerToMainMsg, OrderState } from './WorkerTypes';
@@ -141,7 +142,7 @@ class RenderWorker {
             break;
           case 'keydown':
             if (msg.code === 'Escape') {
-              if (!this.world.party.selected && !this.world.source) return send({ type: 'menu' });
+              if (!this.world.party.selected && !this.world.source && !this.world.hallSelected) return send({ type: 'menu' });
               this.world.deselect();
               this.updateOrder(false);
             } else if (msg.code === 'Home') this.view.reset();
@@ -225,7 +226,7 @@ class RenderWorker {
         if (this.pending || this.mapId !== request.id) return;
         const readyMs = performance.now() - started;
         if (this.monitor) this.monitor.setup.readyMs = readyMs;
-        send({ type: 'ready', id: request.id, population, readyMs });
+        send({ type: 'ready', id: request.id, population, capacity: options ? population : townHallPlaces, readyMs });
         this.requestFrame();
       });
     };
@@ -240,17 +241,18 @@ class RenderWorker {
     const party = this.world?.party;
     const selected = party?.selected;
     const source = this.world?.source ?? null;
+    const hallPlaces = this.world?.hallSelected ? townHallPlaces : undefined;
     const state: OrderState =
       this.blockedTimer !== undefined ? 'blocked' : selected?.path.length ? 'walking' : 'idle';
     const previous = this.order?.source;
     const changed = this.order?.mapId !== this.mapId || this.order?.unit?.id !== selected?.id;
     if (
-      !changed && !result && this.order?.state === state &&
+      !changed && !result && this.order?.state === state && this.order.hallPlaces === hallPlaces &&
       previous?.kind === source?.kind && previous?.remaining === source?.remaining &&
       previous?.capacity === source?.capacity
     ) return;
     const unit = selected ? party.residents.info(selected.id) : null;
-    this.order = { type: 'order', mapId: this.mapId, unit, state, source };
+    this.order = { type: 'order', mapId: this.mapId, unit, state, source, hallPlaces };
     // Маршрут меняет только подсказку. Рюкзак нужен при выборе и в ответ на команду.
     if (selected && (changed || result)) {
       const key = selected.outfit.portraitKey;

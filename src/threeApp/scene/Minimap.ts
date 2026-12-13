@@ -67,7 +67,7 @@ export class Minimap {
 
   public draw(world: Landscape, camera: T.Camera, focus: T.Vector3): void {
     const { ctx, floor, caster, point } = this;
-    const { size } = world.env;
+    const { size, hall } = world.env;
     const { units, selected } = world.party;
     floor.constant = -focus.y;
     const side = ctx.canvas.width;
@@ -84,6 +84,27 @@ export class Minimap {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    // У входа значок поднимается над отметками отряда.
+    ctx.save();
+    ctx.translate((0.5 + hall.x / size) * side, (0.5 + hall.z / size) * side);
+    ctx.beginPath();
+    ctx.moveTo(-12, -16);
+    ctx.lineTo(0, -28);
+    ctx.lineTo(12, -16);
+    ctx.lineTo(9, -16);
+    ctx.lineTo(9, -6);
+    ctx.lineTo(-9, -6);
+    ctx.lineTo(-9, -16);
+    ctx.closePath();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#291d16';
+    ctx.fillStyle = world.hallSelected ? '#ffe472' : '#f2b76e';
+    ctx.stroke();
+    ctx.fill();
+    ctx.fillStyle = '#44271a';
+    ctx.fillRect(-3, -15, 6, 9);
+    ctx.restore();
 
     const drawUnit = (unit: Unit) => {
       const p = unit.position;

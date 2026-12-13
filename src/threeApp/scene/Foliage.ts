@@ -4,6 +4,7 @@ import { landscapeMaterial, type SharedUniforms } from './Materials';
 import { partyRadius } from '../units/Roster';
 import { pickProp, type PropBatch } from '../interaction/PropPicking';
 import { isTree } from '../terrain/Resources';
+import { hallClearance } from '../terrain/TownHall';
 import { getContext2D } from './Canvas2D';
 import { PROP_KINDS, type Environment, type HeightSampler, type PropKind } from '../terrain/TerrainTypes';
 
@@ -315,6 +316,7 @@ export class Foliage {
   private readonly span: number;
   private readonly at: HeightSampler;
   private readonly start: Environment['start'];
+  private readonly hall: Environment['hall'];
   private readonly grass: T.InstancedMesh;
   private oldX?: number;
   private oldZ?: number;
@@ -322,6 +324,7 @@ export class Foliage {
   constructor(root: T.Group, env: Environment, uniforms: SharedUniforms, at: HeightSampler, scenery: T.Object3D) {
     this.at = at;
     this.start = env.start;
+    this.hall = env.hall;
     this.span = TILE * env.step;
     const { batches, resources, span } = this;
     const bush = resourceMaterial(uniforms, false);
@@ -450,6 +453,7 @@ export class Foliage {
             scale = 0.145 + random() ** 2 * 0.45,
             yaw = random() * 6.28;
           if (y < 0.09 || y > 44 || Math.abs(at(x + 0.5, z) - y) + Math.abs(at(x, z + 0.5) - y) > 0.37) continue;
+          if (Math.abs(x - this.hall.x) < 8 && Math.abs(z - this.hall.z) < 8 && hallClearance(this.hall, x, z) < 1.2) continue;
           const damp = y < 0.64;
           if (damp && Math.sin(x * 0.71) + Math.sin(z * 1.14) < 0.35) continue;
           const clearing = (x - start.x) ** 2 + (z - start.z) ** 2 < clearingRadiusSq;

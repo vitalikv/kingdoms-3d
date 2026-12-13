@@ -54,6 +54,7 @@ export function sharedUniforms(env: Environment, textures: Textures, reflection:
     range: { value: 100 },
     air: { value: 1 },
     clock: { value: 0 },
+    hall: { value: new T.Vector4(env.hall.x, env.hall.z, Math.cos(env.hall.yaw), Math.sin(env.hall.yaw)) },
     sunDir: { value: SUN },
     reflection: { value: reflection },
     mirrorMatrix: { value: new T.Matrix4() },
@@ -130,6 +131,34 @@ export function landscapeMaterial(
         ${fragment}
       }`,
   });
+}
+
+export function hallMaterial(uniforms: SharedUniforms, atlas: T.Texture) {
+  const material = landscapeMaterial(
+    { ...uniforms, atlas: { value: atlas }, selected: { value: false } },
+    `
+      wPos=(modelMatrix*vec4(position,1.)).xyz;
+      wNormal=vec3(0.,1.,0.);
+      paint=color.rgb;
+      vTex=uv;
+      height=position.y;
+    `,
+    `
+      vec3 n=normalize(cross(dFdx(wPos),dFdy(wPos)));
+      vec3 base=sRGBTransferOETF(vec4(texture2D(atlas,vTex).rgb*paint,1.)).rgb;
+      vec3 c=light(base,n,sunlight())+base*(.16+.1*max(n.y,0.));
+      c*=mix(.54,1.,smoothstep(-.06,.48,height));
+      if(selected) {
+        float rim=1.-abs(dot(n,normalize(cameraPosition-wPos)));
+        c=mix(c,vec3(1.,.79,.25),.08+.5*rim*rim);
+      }
+      gl_FragColor=vec4(atmosphere(c),1.);
+    `,
+    `uniform sampler2D atlas; uniform bool selected; varying vec2 vTex; varying vec3 paint; varying float height;`
+  );
+  material.vertexColors = true;
+  material.side = T.DoubleSide;
+  return material;
 }
 
 export function workerMaterial(uniforms: SharedUniforms, crowd?: { shader: string; uniforms: Record<string, T.IUniform> }) {
@@ -223,6 +252,14 @@ export function groundMaterial(uniforms: SharedUniforms) {
     vec3 crag=mix(vec3(.365,.35,.313),vec3(.485,.483,.456),alpine);
     crag+=.62*chips+.11*grain;
     vec3 ground=mix(grassColor,crag,cliffMask);
+    // Утоптанная земля перед входом и контактная тень под фундаментом.
+    vec2 local=mat2(hall.z,hall.w,-hall.w,hall.z)*(p-hall.xy);
+    vec2 edge=abs(local)-vec2(4.,3.);
+    float wall=max(edge.x,edge.y);
+    float yard=length((local-vec2(0.,5.))*vec2(.81,.65));
+    float dirt=1.-smoothstep(.2,1.9,min(wall+.58,yard-1.47)+.95*grain+.84*soil);
+    ground=mix(ground,vec3(.47,.37,.253)+.39*grit+.18*grain,dirt);
+    ground*=.56+.44*smoothstep(-.12,.54,wall);
     float gravel=1.-smoothstep(.21,1.43,h+.38*grain+.54*grit+.18*cloud.g);
     vec3 bank=vec3(.557,.496,.383)+.78*grit+.29*chips;
     bank*=.69+.33*smoothstep(-.05,.51,h+.2*grain);
@@ -254,6 +291,7 @@ export function groundMaterial(uniforms: SharedUniforms) {
   `,
     `
     uniform vec3 selection, destination, source;
+    uniform vec4 hall;
     uniform sampler2D heights, grass, cliff, rock, scree;
   `
   );

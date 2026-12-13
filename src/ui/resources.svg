@@ -132,6 +132,16 @@
     </g>
     <path d="m47 2 2 8 7 2-7 2-2 8-2-8-7-2 7-2Z" fill="#fff3ac"/>
   </symbol>
+  <symbol id="res-hall" viewBox="0 0 64 64">
+    <path d="M30 19V2l18 4-14 5v8" fill="#ecc683"/>
+    <path d="M25 14h14v16H25zM8 32h48v24H8Z" fill="#f1d59e"/>
+    <path d="M21 17 32 7l11 10Z" fill="#668297"/>
+    <path d="M2 36 11 19h42l9 17Z" fill="#be5732"/>
+    <path d="M20 55V31l12-11 12 11v24Z" fill="#ffedc2"/>
+    <path d="M15 33 32 16l17 17h-6L32 23 21 33ZM12 41h5v9h-5zm35 0h5v9h-5zM27 56V45a5 5 0 0 1 10 0v11Z" fill="#5a3323"/>
+    <circle cx="32" cy="33" r="4" fill="#34516d"/>
+    <path d="M5 55h54v4H5Z" fill="#b9a489"/>
+  </symbol>
   <symbol id="res-population" viewBox="0 0 64 64">
     <path d="M37 33c3-2 4-4 4-7-4-4-4-15 4-15s10 10 5 16q0 4 4 6 8 2 9 15H45Z" fill="#c69554"/>
     <path d="M2 54q1-15 16-19l7-1 7 1q15 4 16 19Z" fill="#ffdb92" stroke="#18211e" stroke-width="4"/>

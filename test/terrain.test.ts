@@ -57,7 +57,7 @@ test('the 2048 map uses bounded tiles and puts the forest on dry ground', () => 
   assert.equal(env.field.length, env.values.length * 4);
   assert.equal(env.patches.length, 256);
   const at = sampler(env);
-  assert.deepEqual(env.free, walkableGrid(env.size, at, env.patches));
+  assert.deepEqual(env.free, walkableGrid(env.size, at, env.patches, env.hall));
   for (const p of env.patches) {
     for (const trees of [p.pine, p.birch])
       for (let i = 0; i < trees.length; i += 6) {

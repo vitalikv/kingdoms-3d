@@ -67,7 +67,7 @@ export class UiMain extends ContextSingleton {
       case 'ready':
         if (msg.id !== this.requestId) return;
         ResourceManager.inst().reset();
-        this.showPopulation(msg.population, msg.population);
+        this.showPopulation(msg.population, msg.capacity);
         this.statistics.ready(msg.readyMs);
         this.play.disabled = false;
         this.busy.hidden = true;
@@ -91,7 +91,7 @@ export class UiMain extends ContextSingleton {
       case 'order':
         if (msg.mapId !== this.requestId) return;
         this.stage.classList.toggle('selected', !!msg.unit);
-        showSource(element('#source'), msg.source);
+        showSource(element('#source'), msg.source, msg.hallPlaces);
         if (msg.unit && msg.inventory && !msg.result) {
           this.stage.classList.toggle('unit-on-left', this.pointerOnLeft);
         }

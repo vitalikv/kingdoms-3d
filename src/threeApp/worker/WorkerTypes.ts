@@ -18,6 +18,7 @@ export interface AssetUrls {
   models: string;
   lod: string[];
   scenery: string;
+  hall: string;
   grass: string;
   scree: string;
   cliff: string;
@@ -63,7 +64,7 @@ export type WorkerToMainMsg =
   | { type: 'measurement'; mapId: number; run: number; data: Measurement }
   | { type: 'idle'; mapId: number; run: number }
   | { type: 'statistics'; mapId: number; data: RenderSample }
-  | { type: 'ready'; id: number; population: number; readyMs: number }
+  | { type: 'ready'; id: number; population: number; capacity: number; readyMs: number }
   | { type: 'menu' }
   | { type: 'drag'; active: boolean }
   | {
@@ -72,6 +73,7 @@ export type WorkerToMainMsg =
       unit: UnitInfo | null;
       state: OrderState;
       source: SourceInfo | null;
+      hallPlaces?: number;
       inventory?: Inventory;
       result?: InventoryResult | StyleResult;
       portrait?: Uint8ClampedArray<ArrayBuffer> | null;
