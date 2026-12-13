@@ -2,12 +2,16 @@ import * as T from 'three';
 import { ContextSingleton } from '../../core/ContextSingleton.ts';
 import { clearPitch, smooth } from '../terrain/Terrain.ts';
 import type { Environment, HeightSampler } from '../terrain/TerrainTypes.ts';
+import type { HallPlacement } from '../terrain/Placement.ts';
+import { hallPoint } from '../terrain/TownHall.ts';
+import { terrainHit } from '../terrain/Navigation.ts';
 import { partyRadius } from '../units/Roster.ts';
 import type { Viewport } from '../worker/WorkerTypes';
 
 interface CameraTerrain {
-  env: Pick<Environment, 'size' | 'start' | 'startX'> & Partial<Pick<Environment, 'hall'>>;
+  env: Pick<Environment, 'size' | 'start' | 'startX' | 'hall'> & Partial<Pick<Environment, 'step'>>;
   at: HeightSampler;
+  placement?: HallPlacement;
 }
 
 const { clamp, lerp, degToRad } = T.MathUtils;
@@ -21,12 +25,17 @@ export class CameraManager extends ContextSingleton {
 
   private readonly caster = new T.Raycaster();
   private readonly pointer = new T.Vector2();
+  private readonly projected = new T.Vector3();
   private viewport!: Viewport;
   private world!: CameraTerrain;
   private pitch = 0.71;
   private yaw = -0.48;
   private mountain = false;
-  private hall?: Environment['hall'];
+  private benchmark = false;
+
+  private get hall() {
+    return this.benchmark ? undefined : this.world.env.hall;
+  }
 
   public get playing(): boolean {
     return this.inGame;
@@ -39,7 +48,7 @@ export class CameraManager extends ContextSingleton {
   public setMap(world: CameraTerrain, type: number, benchmark = false): void {
     this.world = world;
     this.mountain = type === 2;
-    this.hall = benchmark ? undefined : world.env.hall;
+    this.benchmark = benchmark;
     this.reset(this.overview);
   }
 
@@ -51,7 +60,7 @@ export class CameraManager extends ContextSingleton {
       this.reset();
       // Первый клик по отряду может прийти до первого игрового кадра.
       if (playing && this.world) this.update();
-    } else if (!this.playing || this.overview) {
+    } else if (!this.playing || this.overview || this.world?.placement) {
       this.reset(this.overview);
     }
   }
@@ -72,6 +81,21 @@ export class CameraManager extends ContextSingleton {
       return;
     }
 
+    if (playing && world.placement) {
+      const { site } = world.placement.current;
+      const { width, height } = this.viewport;
+      const portrait = width <= 610 && height > 500;
+      const p = hallPoint(site, 0, 1.75);
+      focus.set(p.x, 0, p.z);
+      this.yaw = site.yaw + (portrait ? .28 : .49);
+      this.pitch = .618;
+      // Оставляем место над флагом и под пятью метками на небольших экранах.
+      const distance = portrait ? clamp(24.5 / (1 - 348 / height), 36, 56)
+        : height < 760 ? clamp(24 / (1 - 223 / Math.max(height, 300)), 38, 53) : 35.75;
+      this.distance = Math.max(distance, 16.9 / camera.aspect);
+      return;
+    }
+
     const { x, z } = playing ? start : { x: startX, z: 0 };
     focus.set(x, Math.max(0, world.at(x, z)) + (playing ? 0.92 : mountain ? 29 : 9), z);
     this.yaw = start.yaw;
@@ -82,6 +106,7 @@ export class CameraManager extends ContextSingleton {
     if (playing && this.hall) {
       focus.set(lerp(x, this.hall.x, .43), 0, lerp(z, this.hall.z, .43));
       this.pitch = .36;
+      this.yaw = this.hall.yaw + .49;
       // На телефоне оставляем над флагом место для трёх рядов счётчиков.
       const { width, height } = this.viewport;
       const portraitDistance = width < 540 && height > 540 ? 19.8 / (1 - 2 * 164 / height) : 0;
@@ -103,10 +128,43 @@ export class CameraManager extends ContextSingleton {
     }
   }
 
+  public get siteVisible(): boolean {
+    const site = this.world.placement?.current.site;
+    if (!site) return false;
+    const { width, height } = this.viewport;
+    const portrait = width <= 610 && height > 500;
+    const p = this.projected.set(site.x, Math.max(0, site.y), site.z).project(this.camera);
+    return Math.abs(p.x) < .95 && p.y < (portrait ? .68 : .86) &&
+      p.y > (portrait ? -.60 : -.79) && Math.abs(p.z) < 1;
+  }
+
+  public chooseSite(x: number, y: number): void {
+    const { world, viewport } = this;
+    if (!world.placement) return;
+    const ray = this.rayAt(x, y).ray;
+    // Над водой выбираем поверхность озера, иначе сухой берег за ним мог бы пройти проверку.
+    const hit = terrainHit(ray, { size: world.env.size, step: world.env.step ?? 1 }, world.at)
+      ?? ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0)), new T.Vector3());
+    if (!hit) return;
+    const half = world.env.size / 2;
+    world.placement.move({ x: clamp(hit.x, -half, half), z: clamp(hit.z, -half, half) });
+    const { site } = world.placement.current;
+    const top = new T.Vector3(site.x, Math.max(0, site.y) + 12.5, site.z).project(this.camera);
+    const door = hallPoint(site, 0, 7.8);
+    const front = new T.Vector3(door.x, Math.max(0, world.at(door.x, door.z)), door.z).project(this.camera);
+    if (viewport.width <= 610 || top.y > .71 || Math.abs(top.x) > .68 || front.y < -.63) {
+      const p = hallPoint(site, 0, 1.75);
+      this.focus.set(p.x, 0, p.z);
+    }
+  }
+
   public update(unitSelected = false): void {
     const { camera, focus, distance, world, pitch, yaw } = this;
     const { width: w, height: h, menuRight } = this.viewport;
-    if (this.playing && this.hall) {
+    if (this.playing && world.placement) {
+      const shift = w <= 610 && h > 500 ? (h < 680 ? 1.8 : 1.36) : 0;
+      focus.y = Math.max(.2, world.at(focus.x, focus.z)) + .95 + (3.15 - shift) * smooth(6, 24, distance);
+    } else if (this.playing && this.hall) {
       // С открытой карточкой оставляем отряд выше инвентаря. На близком
       // плане и вне поляны сохраняем обычную высоту фокуса у земли.
       const framing = unitSelected ? 0

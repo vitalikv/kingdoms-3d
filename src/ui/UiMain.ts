@@ -10,6 +10,7 @@ import { StylePicker } from './StylePicker';
 import { readSettlement } from '@/core/Benchmark';
 import { BenchmarkPanel } from './BenchmarkPanel';
 import { WebGLStats } from './WebGLStats';
+import { PlacementPanel } from './PlacementPanel';
 
 const sizes = ['Малая', 'Средняя', 'Большая'];
 
@@ -42,12 +43,14 @@ export class UiMain extends ContextSingleton {
   private pointerOnLeft = false;
   private benchmark?: BenchmarkPanel;
   private readonly statistics = new WebGLStats();
+  private readonly placement = new PlacementPanel(msg => this.worker.send(msg));
 
   public init(): void {
     try {
       this.worker.init({
         canvas: this.canvas,
         mini: element<HTMLCanvasElement>('#mini'),
+        guide: element<HTMLCanvasElement>('#marks'),
         menu: this.menu,
         onMessage: (msg) => this.handleMessage(msg),
       });
@@ -67,11 +70,20 @@ export class UiMain extends ContextSingleton {
       case 'ready':
         if (msg.id !== this.requestId) return;
         ResourceManager.inst().reset();
+        this.placement.setMap(msg.id, msg.placing);
         this.showPopulation(msg.population, msg.capacity);
         this.statistics.ready(msg.readyMs);
         this.play.disabled = false;
         this.busy.hidden = true;
         if (this.openWhenReady) this.changeMode(true);
+        break;
+      case 'placement':
+        if (msg.mapId === this.requestId) this.placement.update(msg);
+        break;
+      case 'founded':
+        if (msg.mapId !== this.requestId) return;
+        this.showPopulation(msg.population, msg.capacity);
+        this.placement.founded();
         break;
       case 'statistics':
         if (msg.mapId === this.requestId) this.statistics.update(msg.data);
@@ -142,6 +154,7 @@ export class UiMain extends ContextSingleton {
     this.openWhenReady = false;
     this.stage.classList.toggle('playing', playing);
     this.menu.hidden = playing;
+    this.placement.dismiss();
     element('#hud').hidden = !playing;
     element('#overview').hidden = playing;
     this.setOverview(false);

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import type { Wardrobe } from '../units/Wardrobe';
+import { HallPlacement } from '../terrain/Placement';
 import { sampler, smooth } from '../terrain/Terrain';
 import type { Environment, HeightSampler, SourceInfo } from '../terrain/TerrainTypes';
 import { obstacleRadius, sourceInfo } from '../terrain/Resources';
@@ -17,6 +18,8 @@ export class Landscape {
   public readonly at: HeightSampler;
   public readonly party: Party;
   public readonly distant?: DistantUnits;
+  public placement?: HallPlacement;
+  private previewDepth?: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
   private inspected: PropHit | 'hall' | null = null;
 
   private readonly mirror = new T.PerspectiveCamera();
@@ -33,15 +36,62 @@ export class Landscape {
     this.uniforms = sharedUniforms(env, textures, this.target.texture);
     this.tiles = new TerrainTiles(this.root, env, this.uniforms);
     this.hall = new T.Mesh(model.geometry, hallMaterial(this.uniforms, model.material.map!));
-    const { x, y, z, yaw } = env.hall;
-    this.hall.position.set(x, y, z);
-    this.hall.rotation.y = yaw;
-    this.hall.castShadow = this.hall.receiveShadow = true;
+    if (env.hall) this.showHall();
+    else {
+      this.placement = new HallPlacement(env);
+      // Сначала пишем глубину макета, чтобы дальние стены не просвечивали через фасад.
+      const depth = hallMaterial(this.uniforms, model.material.map!);
+      depth.colorWrite = false;
+      depth.transparent = depth.forceSinglePass = true;
+      const shell = this.previewDepth = new T.Mesh(model.geometry, depth);
+      shell.renderOrder = 10;
+      this.hall.renderOrder = 11;
+      this.hall.material.transparent = this.hall.material.forceSinglePass = true;
+      this.hall.material.depthWrite = false;
+      this.root.add(shell);
+    }
     this.root.add(this.hall);
     this.vegetation = new Foliage(this.root, env, this.uniforms, this.at, scenery);
     this.party = new Party(env, this.at, wardrobe, workerMaterial(this.uniforms), this.uniforms, extra, !!lod);
     if (lod) this.distant = new DistantUnits(this.party, wardrobe, this.uniforms, lod);
     this.root.add(this.party.root);
+  }
+
+  private showHall(): void {
+    const { x, y, z, yaw } = this.env.hall!;
+    const { hall } = this;
+    hall.position.set(x, y, z);
+    hall.rotation.y = yaw;
+    hall.visible = hall.castShadow = hall.receiveShadow = true;
+    hall.renderOrder = 0;
+    hall.material.transparent = false;
+    hall.material.depthWrite = true;
+    hall.material.uniforms.preview.value = 0;
+    this.uniforms.hall.value.set(x, z, Math.cos(yaw), Math.sin(yaw));
+  }
+
+  public preview(playing: boolean): void {
+    if (!this.placement || !this.previewDepth) return;
+    const { site, issue } = this.placement.current;
+    for (const mesh of [this.hall, this.previewDepth]) {
+      mesh.visible = playing;
+      mesh.position.set(site.x, Math.max(0, site.y) + .045, site.z);
+      mesh.rotation.y = site.yaw;
+    }
+    this.hall.material.uniforms.preview.value = issue ? -1 : 1;
+  }
+
+  public found(revision: number): boolean {
+    if (!this.placement?.found(revision)) return false;
+    this.previewDepth?.removeFromParent();
+    this.previewDepth?.material.dispose();
+    this.previewDepth = undefined;
+    this.placement = undefined;
+    this.showHall();
+    this.uniforms.heights.value.needsUpdate = this.uniforms.surface.value.needsUpdate = true;
+    this.vegetation.refreshSite();
+    this.party.spawnInitialParty();
+    return true;
   }
 
   public get source(): SourceInfo | null {
@@ -65,6 +115,7 @@ export class Landscape {
   }
 
   public click(caster: T.Raycaster, action: ClickAction): boolean {
+    if (!this.env.hall) return false;
     const [building] = caster.intersectObject(this.hall, false);
     return this.party.click(caster, action, (limit) => {
       const visibleHall = !!building && building.distance <= limit;
@@ -134,6 +185,7 @@ export class Landscape {
     this.root.removeFromParent();
     this.tiles.dispose();
     this.vegetation.dispose();
+    this.previewDepth?.material.dispose();
     this.hall.material.dispose();
     this.party.dispose();
     this.distant?.dispose();

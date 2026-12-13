@@ -23,7 +23,8 @@ export interface Spawn extends PointXZ {
 export class Party {
   public readonly root = new T.Group();
   public readonly residents: Residents;
-  public readonly units: Unit[];
+  public readonly units: Unit[] = [];
+  private readonly byId = new Map<UnitId, Unit>();
   private readonly scene: UnitScene;
   private readonly env: PartyMap;
   private readonly at: HeightSampler;
@@ -38,13 +39,19 @@ export class Party {
     this.scene = { wardrobe, paint, root: this.root, castShadow: true };
     this.uniforms = uniforms;
     this.residents = new Residents(wardrobe.available);
-    const byId = new Map<UnitId, Unit>();
+    this.spawnInitialParty(extra, lazy);
+    this.residents.onAppearanceChange = (resident) => this.byId.get(resident.id)!.change(wardrobe.describe(resident));
+  }
+
+  public spawnInitialParty(extra: Spawn[] = [], lazy = false): void {
+    if (this.units.length) return;
+    const { env, byId } = this, { wardrobe } = this.scene;
     const starters = env.start.workers.map(worker => ({
       ...worker, seed: startingResidents[roster[worker.name].resident],
       yaw: env.start.yaw + T.MathUtils.degToRad(roster[worker.name].facing),
     }));
     const portraits = new Map<string, string>();
-    this.units = [...starters, ...extra].map(({ name, x, y, z, seed, yaw }) => {
+    for (const { name, x, y, z, seed, yaw } of [...starters, ...extra]) {
       const id = this.residents.create(seed);
       const look = wardrobe.describe(this.residents.get(id)!);
       // Готовый WebP относится к эталонной одежде и причёске этого лица.
@@ -57,9 +64,8 @@ export class Party {
       unit.yaw = yaw;
       if (!lazy) unit.detail();
       byId.set(id, unit);
-      return unit;
-    });
-    this.residents.onAppearanceChange = (resident) => byId.get(resident.id)!.change(wardrobe.describe(resident));
+      this.units.push(unit);
+    }
   }
 
   public setShadows(enabled: boolean): void {

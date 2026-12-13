@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { HallPlacement } from '../src/threeApp/terrain/Placement.ts';
 import { generateEnvironment } from '../src/threeApp/terrain/Environment.ts';
 import { findPath } from '../src/threeApp/terrain/Navigation.ts';
 import { AnimationMixer, Box3, LoopOnce, Mesh, SkinnedMesh, Vector3 } from 'three';
@@ -188,6 +189,12 @@ for (const [type, label] of TYPES.entries()) {
   test(label + ' · three workers, an archer and a swordsman on clear, walkable ground', () => {
     for (const [index, size] of SIZES.entries()) {
       const env = generateEnvironment({ type, size, seed: [0, 24178, 99999999][index] });
+      assert.equal(env.start.workers.length, 0);
+      assert.equal(!!env.hall, false);
+      const placement = new HallPlacement(env);
+      assert.equal(placement.current.issue, undefined);
+      assert.ok(placement.found(placement.revision));
+      assert.ok(env.hall);
       const { start } = env,
         at = sampler(env);
       assert.deepEqual(

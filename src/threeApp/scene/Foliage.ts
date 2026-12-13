@@ -315,16 +315,14 @@ export class Foliage {
   private readonly color = new T.Color();
   private readonly span: number;
   private readonly at: HeightSampler;
-  private readonly start: Environment['start'];
-  private readonly hall: Environment['hall'];
+  private readonly env: Environment;
   private readonly grass: T.InstancedMesh;
   private oldX?: number;
   private oldZ?: number;
 
   constructor(root: T.Group, env: Environment, uniforms: SharedUniforms, at: HeightSampler, scenery: T.Object3D) {
     this.at = at;
-    this.start = env.start;
-    this.hall = env.hall;
+    this.env = env;
     this.span = TILE * env.step;
     const { batches, resources, span } = this;
     const bush = resourceMaterial(uniforms, false);
@@ -431,8 +429,22 @@ export class Foliage {
     mesh.setColorAt(i, color);
   }
 
+  public refreshSite(): void {
+    this.oldX = this.oldZ = undefined;
+    const { hall } = this.env;
+    if (!hall) return;
+    for (const { x, z, kind, patch, mesh } of this.batches) {
+      if (Math.max(Math.abs(x - hall.x), Math.abs(z - hall.z)) > this.span / 2 + 14) continue;
+      const items = patch[kind];
+      for (let k = 0; k < items.length; k += 6)
+        mesh.instanceMatrix.array[(k / 6) * 16 + 13] = items[k + 1];
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+  }
+
   private groundCover(focus: T.Vector3, distance: number): void {
-    const { grass, at, start } = this;
+    const { grass, at, env: { start, hall } } = this;
     const clearingRadiusSq = (partyRadius + 0.8) ** 2;
     grass.visible = distance < 84;
     if (!grass.visible) return;
@@ -453,10 +465,10 @@ export class Foliage {
             scale = 0.145 + random() ** 2 * 0.45,
             yaw = random() * 6.28;
           if (y < 0.09 || y > 44 || Math.abs(at(x + 0.5, z) - y) + Math.abs(at(x, z + 0.5) - y) > 0.37) continue;
-          if (Math.abs(x - this.hall.x) < 8 && Math.abs(z - this.hall.z) < 8 && hallClearance(this.hall, x, z) < 1.2) continue;
+          if (hall && Math.abs(x - hall.x) < 8 && Math.abs(z - hall.z) < 8 && hallClearance(hall, x, z) < 1.2) continue;
           const damp = y < 0.64;
           if (damp && Math.sin(x * 0.71) + Math.sin(z * 1.14) < 0.35) continue;
-          const clearing = (x - start.x) ** 2 + (z - start.z) ** 2 < clearingRadiusSq;
+          const clearing = hall && (x - start.x) ** 2 + (z - start.z) ** 2 < clearingRadiusSq;
           this.place(
             grass,
             count++,

@@ -6,6 +6,7 @@ import type { AssetUrls, Viewport } from '../worker/WorkerTypes';
 import { CameraManager } from './CameraManager';
 import { Landscape } from './Landscape';
 import { loadTextures, makeSky, SUN, type Textures } from './Materials';
+import { drawPlacement } from './PlacementGuide';
 import { Minimap } from './Minimap';
 import { Wardrobe } from '../units/Wardrobe';
 import type { Spawn, Unit } from '../units/Party';
@@ -18,6 +19,8 @@ export class RendererManager extends ContextSingleton {
   private readonly sun = new T.DirectionalLight();
   private renderer!: T.WebGLRenderer;
   private minimap!: Minimap;
+  private guide!: OffscreenCanvas;
+  private viewport!: Viewport;
   private textures!: Textures;
   private wardrobe!: Wardrobe;
   private readonly portraits = new Portraits();
@@ -31,7 +34,8 @@ export class RendererManager extends ContextSingleton {
   private forced?: 1 | 2;
   private readonly bufferSize = new T.Vector2();
 
-  public init(canvas: OffscreenCanvas, mini: OffscreenCanvas, viewport: Viewport): void {
+  public init(canvas: OffscreenCanvas, mini: OffscreenCanvas, guide: OffscreenCanvas, viewport: Viewport): void {
+    this.guide = guide;
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     // У кадра один общий счётчик для теней, отражения и основной камеры.
     this.renderer.info.autoReset = false;
@@ -82,6 +86,13 @@ export class RendererManager extends ContextSingleton {
     return world;
   }
 
+  public founded(): void {
+    this.shadowKey = '';
+    this.minimap.setMap(this.landscape!.env);
+    this.guide.width = this.guide.height = 1;
+    CameraManager.inst().reset();
+  }
+
   public createMonitor(): PerformanceMonitor {
     return new PerformanceMonitor(this.renderer, CameraManager.inst(), this.sun.shadow.camera, this.wardrobe);
   }
@@ -97,6 +108,7 @@ export class RendererManager extends ContextSingleton {
   }
 
   public resize(viewport: Viewport): void {
+    this.viewport = viewport;
     const { width, height, pixelRatio } = viewport;
     this.renderer.setDrawingBufferSize(width, height, Math.min(1.6, pixelRatio));
     this.renderer.getDrawingBufferSize(this.bufferSize);
@@ -162,6 +174,11 @@ export class RendererManager extends ContextSingleton {
     if (unitsChanged) renderer.shadowMap.needsUpdate = true;
     if (dirty) {
       view.update(!!landscape.party.selected);
+      if (landscape.placement) {
+        landscape.preview(view.playing);
+        if (view.playing)
+          drawPlacement(this.guide, this.viewport, camera, landscape.at, landscape.placement.current);
+      }
       this.updateLight(focus, distance);
       landscape.update(camera, focus, distance, this.omit !== 'reflection');
     }

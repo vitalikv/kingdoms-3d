@@ -2,6 +2,7 @@ import type { MapSettings } from '@/core/MapSettings';
 import type { Inventory, InventoryCommand } from '@/core/Inventory';
 import type { InventoryResult, StyleResult, UnitId, UnitInfo } from '@/core/Residents';
 import type { Style } from '@/core/Appearance';
+import type { PlacementIssue } from '../terrain/Placement';
 import type { SourceInfo } from '../terrain/TerrainTypes';
 import type { Recording, SettlementSettings, Trial } from '@/core/Benchmark';
 import type { Measurement } from '../benchmark/Metrics';
@@ -39,11 +40,14 @@ export type MainToWorkerMsg =
       type: 'init';
       canvas: OffscreenCanvas;
       mini: OffscreenCanvas;
+      guide: OffscreenCanvas;
       assets: AssetUrls;
       viewport: Viewport;
       reducedMotion: boolean;
     }
   | { type: 'generate'; id: number; settings: MapSettings; settlement?: SettlementSettings }
+  | { type: 'placement'; mapId: number; action: 'turn' | 'reset' }
+  | { type: 'found'; mapId: number; revision: number }
   | { type: 'trial'; mapId: number; run: number; trial: Trial; recording?: Recording }
   | { type: 'inventory'; mapId: number; unitId: UnitId; version: number; command: InventoryCommand }
   | { type: 'style'; mapId: number; unitId: UnitId; version: number; style: Style }
@@ -64,7 +68,9 @@ export type WorkerToMainMsg =
   | { type: 'measurement'; mapId: number; run: number; data: Measurement }
   | { type: 'idle'; mapId: number; run: number }
   | { type: 'statistics'; mapId: number; data: RenderSample }
-  | { type: 'ready'; id: number; population: number; capacity: number; readyMs: number }
+  | { type: 'ready'; id: number; population: number; capacity: number; placing: boolean; readyMs: number }
+  | { type: 'placement'; mapId: number; revision: number; issue?: PlacementIssue | 'offscreen'; suggested: boolean }
+  | { type: 'founded'; mapId: number; population: number; capacity: number }
   | { type: 'menu' }
   | { type: 'drag'; active: boolean }
   | {

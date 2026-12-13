@@ -14,6 +14,7 @@ import type { MainToWorkerMsg, WorkerToMainMsg, PointerMessage, Viewport } from 
 interface WorkerOptions {
   canvas: HTMLCanvasElement;
   mini: HTMLCanvasElement;
+  guide: HTMLCanvasElement;
   menu: HTMLElement;
   onMessage: (msg: WorkerToMainMsg) => void;
 }
@@ -25,7 +26,7 @@ export class WorkerManager extends ContextSingleton {
   private menu!: HTMLElement;
   private playing = false;
 
-  public init({ canvas, mini, menu, onMessage }: WorkerOptions): void {
+  public init({ canvas, mini, guide, menu, onMessage }: WorkerOptions): void {
     this.canvas = canvas;
     this.menu = menu;
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -39,6 +40,7 @@ export class WorkerManager extends ContextSingleton {
       type: 'init',
       canvas: view,
       mini: minimap,
+      guide: guide.transferControlToOffscreen(),
       assets: { grass, scree, cliff, rock, models, scenery, hall, lod: [lod1, lod2] },
       viewport: this.viewport(),
       reducedMotion: motion.matches,
@@ -53,7 +55,7 @@ export class WorkerManager extends ContextSingleton {
   }
 
   public send(msg: MainToWorkerMsg): void {
-    if (msg.type === 'init') this.worker.postMessage(msg, [msg.canvas, msg.mini]);
+    if (msg.type === 'init') this.worker.postMessage(msg, [msg.canvas, msg.mini, msg.guide]);
     else this.worker.postMessage(msg);
   }
 

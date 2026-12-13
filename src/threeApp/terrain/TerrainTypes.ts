@@ -44,5 +44,6 @@ export interface Environment extends HeightGrid, NavigationGrid {
   patches: Patch[];
   startX: number;
   start: StartingParty;
-  hall: TownHallSite;
+  suggestion: TownHallSite;
+  hall?: TownHallSite;
 }

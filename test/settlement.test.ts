@@ -24,7 +24,7 @@ async function load(suffix = '') {
 const library = await load();
 const variants = await Promise.all([load('-lod1'), load('-lod2')]);
 const seed = 24178;
-const env = generateEnvironment({ seed, size: 1024, type: 0 });
+const env = generateEnvironment({ seed, size: 1024, type: 0 }, 'benchmark');
 const at = sampler(env);
 const cell = ({ x, z }: { x: number; z: number }) =>
   env.free[(Math.floor(z) + env.size / 2) * env.size + Math.floor(x) + env.size / 2];

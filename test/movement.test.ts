@@ -66,8 +66,23 @@ async function setupParty(names: UnitName[] = ['Archer', 'Woodcutter', 'Farmer',
     party.root.updateMatrixWorld(true);
     return party.click(new T.Raycaster(new T.Vector3(x, 7, z), new T.Vector3(0, -1, 0)), action);
   };
-  return { party, click, uniforms, at };
+  return { party, click, uniforms, at, env };
 }
+
+test('на пустой карте отряд создаётся один раз после выбора стартовых позиций', async () => {
+  const { party, click, env, at } = await setupParty([]);
+  assert.equal(party.residents.size, 0);
+  assert.equal(party.root.children.length, 0);
+  const names: UnitName[] = ['Archer', 'Woodcutter', 'Farmer', 'Miner', 'Swordsman'];
+  env.start.workers = names.map((name, i) => ({ name, x: i - 2, z: 2, y: at(i - 2, 2) }));
+  party.spawnInitialParty();
+  party.spawnInitialParty();
+  assert.equal(party.residents.size, 5);
+  assert.equal(party.units.length, 5);
+  click(0, 2, 'select');
+  assert.equal(party.selected?.name, 'Farmer');
+  party.dispose();
+});
 
 test('два лесоруба используют общую геометрию, сохраняя личные вещи, позу и маршрут', async () => {
   const { party, click } = await setupParty(['Woodcutter', 'Woodcutter']);

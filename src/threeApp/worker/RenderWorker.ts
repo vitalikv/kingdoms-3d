@@ -42,6 +42,7 @@ class RenderWorker {
   private lastFrame = 0;
   private blockedTimer?: number;
   private order?: Extract<WorkerToMainMsg, { type: 'order' }>;
+  private lastPlacement?: Extract<WorkerToMainMsg, { type: 'placement' }>;
   private monitor?: PerformanceMonitor;
   private patrols?: Patrols;
   private trial?: Trial;
@@ -51,7 +52,7 @@ class RenderWorker {
     switch (msg.type) {
       case 'init':
         this.reducedMotion = msg.reducedMotion;
-        this.renderer.init(msg.canvas, msg.mini, msg.viewport);
+        this.renderer.init(msg.canvas, msg.mini, msg.guide, msg.viewport);
         this.renderer
           .loadAssets(msg.assets)
           .then(() => {
@@ -77,6 +78,7 @@ class RenderWorker {
         this.clearInput();
         this.world?.deselect();
         this.updateOrder(false);
+        this.lastPlacement = undefined;
         this.view.setViewport(msg.viewport, msg.playing);
         if (this.trial) this.monitor?.reset(this.trial);
         break;
@@ -86,6 +88,27 @@ class RenderWorker {
       default:
         if (!this.view.playing || !this.world || this.pending) return;
         switch (msg.type) {
+          case 'placement': {
+            const { placement } = this.world;
+            if (!placement || this.mapId !== msg.mapId) return;
+            if (msg.action === 'turn') placement.turn();
+            else {
+              placement.reset();
+              this.view.reset();
+            }
+            break;
+          }
+          case 'found': {
+            if (this.mapId !== msg.mapId || !this.world.placement) return;
+            this.lastPlacement = undefined;
+            this.view.update();
+            if (this.view.siteVisible && this.world.found(msg.revision)) {
+              this.clearInput();
+              this.renderer.founded();
+              send({ type: 'founded', mapId: this.mapId, population: this.world.party.residents.size, capacity: townHallPlaces });
+            }
+            break;
+          }
           case 'trial': {
             if (!this.patrols || msg.mapId !== this.mapId) return;
             // Смена ракурса в панели, как и обычный зум, сохраняет выбор и личные приказы.
@@ -161,7 +184,10 @@ class RenderWorker {
             const action = this.input.pointer(msg);
             if (dragging !== this.input.dragging) send({ type: 'drag', active: this.input.dragging });
             if (!action) return;
-            if (action !== 'move') {
+            if (action !== 'move' && this.world.placement) {
+              if (action === 'command') return;
+              this.view.chooseSite(msg.x, msg.y);
+            } else if (action !== 'move') {
               if (this.trial?.omit === 'units') return;
               const accepted = this.world.click(this.view.rayAt(msg.x, msg.y), action);
               this.updateOrder(!accepted);
@@ -218,6 +244,7 @@ class RenderWorker {
       }
       this.mapId = request.id;
       const population = this.world.party.residents.size;
+      const placing = !!this.world.placement;
       this.updateOrder(false);
       this.pending = undefined;
       this.lastFrame = performance.now();
@@ -226,11 +253,11 @@ class RenderWorker {
         if (this.pending || this.mapId !== request.id) return;
         const readyMs = performance.now() - started;
         if (this.monitor) this.monitor.setup.readyMs = readyMs;
-        send({ type: 'ready', id: request.id, population, capacity: options ? population : townHallPlaces, readyMs });
+        send({ type: 'ready', id: request.id, population, placing, capacity: placing ? 0 : population, readyMs });
         this.requestFrame();
       });
     };
-    task.postMessage(request.settings);
+    task.postMessage({ settings: request.settings, benchmark: !!request.settlement });
   }
 
   private updateOrder(blocked?: boolean, result?: InventoryResult | StyleResult): void {
@@ -260,6 +287,16 @@ class RenderWorker {
       this.portraitKey = key;
       send({ ...this.order, inventory: party.residents.get(selected.id)!.inventory, portrait, result });
     } else send(this.order);
+  }
+
+  private reportPlacement(): void {
+    const placement = this.world?.placement;
+    if (!placement || !this.view.playing) return;
+    const issue = this.view.siteVisible ? placement.current.issue : 'offscreen';
+    const { revision, suggested } = placement, last = this.lastPlacement;
+    if (last?.mapId === this.mapId && last.revision === revision && last.issue === issue) return;
+    this.lastPlacement = { type: 'placement', mapId: this.mapId, revision, suggested, issue };
+    send(this.lastPlacement);
   }
 
   private requestFrame(dirty = false): void {
@@ -295,6 +332,7 @@ class RenderWorker {
     if (running || this.dirty || this.appearanceChanged) {
       monitor?.beginRender();
       this.renderer.render(this.time, this.dirty || moving, walking || this.appearanceChanged);
+      if (this.world.placement) this.reportPlacement();
       const data = monitor?.finish(this.world.party, movementMs, this.world.distant);
       if (data) send({ type: 'measurement', mapId: this.mapId, run: this.run, data });
       const sample = this.statistics.sample(now, this.renderer.frameCounts);

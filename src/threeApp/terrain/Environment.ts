@@ -1,4 +1,5 @@
 import { createMap, elevation, randomGenerator, sampler, smooth, TILE } from './Terrain.ts';
+import { checkGround, formation } from './Placement.ts';
 import { blockObstacle, walkableGrid } from './Navigation.ts';
 import { capacity, isTree, obstacleRadius } from './Resources.ts';
 import { hallClearance, hallSite, levelHallSite, type TownHallSite } from './TownHall.ts';
@@ -50,12 +51,12 @@ function surface(map: TerrainMap, grid: HeightGrid) {
 
 // The menu looks at a river or lake. Find a nearby dry, level clearing
 // for the party, using the same triangles that will be drawn underfoot.
-function startingParty(grid: HeightGrid, startX: number, type: number) {
+function startingParty(grid: HeightGrid, startX: number, type: number, benchmark: boolean) {
   const at = sampler(grid);
   const yaw = [-0.24, -0.78, 0.74][type],
     c = Math.cos(yaw),
     s = Math.sin(yaw);
-  const formation = unitNames.map((name) => {
+  const benchmarkOffsets = unitNames.map((name) => {
     const { side, forward } = roster[name];
     return { name, dx: c * side + s * forward, dz: -s * side + c * forward };
   });
@@ -79,11 +80,13 @@ function startingParty(grid: HeightGrid, startX: number, type: number) {
     }
     score += 12 * slope + 6 * Math.abs(h - hall.y);
     if (score >= best) return;
-    // Check the whole navigation cell under each member of the party.
-    for (const p of formation) {
-      const a = Math.floor(u + p.dx),
-        b = Math.floor(dz + p.dz);
-      for (let i = a; i <= a + 1; i++) for (let j = b; j <= b + 1; j++) if (at(i, j) <= 0.02) return;
+    if (!benchmark && checkGround(hall, grid.size, at)) return;
+    const points = benchmark
+      ? benchmarkOffsets.map(p => ({ x: u + p.dx, z: dz + p.dz }))
+      : [...formation(hall, at).workers, hall.entrance];
+    for (const p of points) {
+      const a = Math.floor(p.x), b = Math.floor(p.z);
+      for (let i = a; i <= a + 1; i++) for (let j = b; j <= b + 1; j++) if (at(i, j) <= .02) return;
     }
     best = score;
     x = u;
@@ -100,8 +103,12 @@ function startingParty(grid: HeightGrid, startX: number, type: number) {
   }
   if (!Number.isFinite(best)) throw new Error('No dry starting area');
   const hall = hallSite({ x, z }, yaw, at);
+  if (!benchmark) {
+    const group = formation(hall, at);
+    return { start: { ...group, workers: [] }, hall };
+  }
   levelHallSite(grid, hall);
-  const workers = formation.map(({ name, dx, dz }) => ({ name, x: x + dx, y: at(x + dx, z + dz), z: z + dz }));
+  const workers = benchmarkOffsets.map(({ name, dx, dz }) => ({ name, x: x + dx, y: at(x + dx, z + dz), z: z + dz }));
   return { start: { x, z, yaw, workers }, hall };
 }
 
@@ -111,7 +118,7 @@ function byKind<T>(create: (kind: PropKind) => T): Record<PropKind, T> {
   return result;
 }
 
-function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, start: StartingParty, hall: TownHallSite) {
+function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, start: StartingParty, hall: TownHallSite, benchmark: boolean) {
   const { size, step, n, seed, type } = map;
   const { cells } = grid;
   const at = sampler(grid);
@@ -123,8 +130,8 @@ function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, st
     ...byKind<number[]>(() => []),
   }));
   const random = randomGenerator(seed * 101 + 27);
-  const sx = Math.sin(start.yaw),
-    sz = Math.cos(start.yaw);
+  const yaw = benchmark ? start.yaw : hall.yaw + .49;
+  const sx = Math.sin(yaw), sz = Math.cos(yaw);
   const approach = Math.atan2(start.x - hall.x, start.z - hall.z);
   const ax = Math.sin(approach), az = Math.cos(approach);
   const stride = cells + 1;
@@ -196,7 +203,7 @@ function scatter(map: TerrainMap, grid: HeightGrid, field: Uint8ClampedArray, st
     }
 
   // Сетка леса и валунов позволяет проверять свободное место через границы участков.
-  const free = walkableGrid(size, at, patches, hall);
+  const free = walkableGrid(size, at, patches, benchmark ? hall : undefined);
   scatterSources(map, start, at, free, plant);
   const tiles = patches.map((patch) => {
     const items = byKind((kind) => new Float32Array(patch[kind]));
@@ -280,12 +287,13 @@ function scatterSources(
   }
 }
 
-export function generateEnvironment(settings: MapSettings): Environment {
+export function generateEnvironment(settings: MapSettings, mode: 'player' | 'benchmark' = 'player'): Environment {
+  const benchmark = mode === 'benchmark';
   const map = createMap(settings);
   const grid = elevation(map);
   const startX = map.type === 0 ? map.river(0) : map.type === 1 ? -37 : 0;
-  const { start, hall } = startingParty(grid, startX, map.type);
+  const { start, hall } = startingParty(grid, startX, map.type, benchmark);
   const field = surface(map, grid);
-  const { patches, free } = scatter(map, grid, field, start, hall);
-  return { ...grid, field, patches, startX, start, hall, free };
+  const { patches, free } = scatter(map, grid, field, start, hall, benchmark);
+  return { ...grid, field, patches, startX, start, suggestion: hall, hall: benchmark ? hall : undefined, free };
 }

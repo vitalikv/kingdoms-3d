@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Vector3 } from 'three';
 import { CameraManager } from '../src/threeApp/scene/CameraManager.ts';
+import { HallPlacement } from '../src/threeApp/terrain/Placement.ts';
 import { generateEnvironment } from '../src/threeApp/terrain/Environment.ts';
 import { findPath } from '../src/threeApp/terrain/Navigation.ts';
 import { sampler } from '../src/threeApp/terrain/Terrain.ts';
@@ -35,7 +36,10 @@ test('ратуша экспортируется одним мешем с атл�
 
 test('вход, площадка и обход стен согласованы с рельефом и сеткой проходимости', () => {
   const env = generateEnvironment({ type: 0, seed: 24178, size: 1024 });
+  const placement = new HallPlacement(env);
+  assert.ok(placement.found(placement.revision));
   const { hall, start } = env;
+  assert.ok(hall);
   const at = sampler(env);
   assert.equal(townHallPlaces, start.workers.length);
   const c = Math.cos(hall.yaw), s = Math.sin(hall.yaw);
@@ -59,6 +63,9 @@ test('вход, площадка и обход стен согласованы �
 
 test('первый игровой ракурс показывает шпиль ратуши и всю пятёрку', () => {
   const env = generateEnvironment({ type: 1, size: 512, seed: 7 });
+  const placement = new HallPlacement(env);
+  assert.ok(placement.found(placement.revision));
+  assert.ok(env.hall);
   const view = new CameraManager();
   for (const [width, height] of [[1440, 900], [390, 844], [342, 712]]) {
     const viewport = { width, height, pixelRatio: 1, menuRight: 0 };

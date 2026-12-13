@@ -85,6 +85,21 @@ export class Minimap {
     ctx.fill();
     ctx.stroke();
 
+    if (!hall) {
+      const current = world.placement?.current;
+      if (current) {
+        const { x, z } = current.site;
+        ctx.beginPath();
+        ctx.arc((.5 + x / size) * side, (.5 + z / size) * side, 9, 0, Math.PI * 2);
+        ctx.fillStyle = current.issue ? '#ff8b76' : '#ffce54';
+        ctx.strokeStyle = '#422c18';
+        ctx.lineWidth = 3;
+        ctx.fill();
+        ctx.stroke();
+      }
+      return;
+    }
+
     // У входа значок поднимается над отметками отряда.
     ctx.save();
     ctx.translate((0.5 + hall.x / size) * side, (0.5 + hall.z / size) * side);

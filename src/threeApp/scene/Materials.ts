@@ -54,7 +54,7 @@ export function sharedUniforms(env: Environment, textures: Textures, reflection:
     range: { value: 100 },
     air: { value: 1 },
     clock: { value: 0 },
-    hall: { value: new T.Vector4(env.hall.x, env.hall.z, Math.cos(env.hall.yaw), Math.sin(env.hall.yaw)) },
+    hall: { value: new T.Vector4(env.size, env.size, 1, 0) },
     sunDir: { value: SUN },
     reflection: { value: reflection },
     mirrorMatrix: { value: new T.Matrix4() },
@@ -135,7 +135,7 @@ export function landscapeMaterial(
 
 export function hallMaterial(uniforms: SharedUniforms, atlas: T.Texture) {
   const material = landscapeMaterial(
-    { ...uniforms, atlas: { value: atlas }, selected: { value: false } },
+    { ...uniforms, atlas: { value: atlas }, selected: { value: false }, preview: { value: 0 } },
     `
       wPos=(modelMatrix*vec4(position,1.)).xyz;
       wNormal=vec3(0.,1.,0.);
@@ -148,13 +148,19 @@ export function hallMaterial(uniforms: SharedUniforms, atlas: T.Texture) {
       vec3 base=sRGBTransferOETF(vec4(texture2D(atlas,vTex).rgb*paint,1.)).rgb;
       vec3 c=light(base,n,sunlight())+base*(.16+.1*max(n.y,0.));
       c*=mix(.54,1.,smoothstep(-.06,.48,height));
+      if(preview != 0.) {
+        vec3 tint=preview > 0. ? vec3(.40,1.,.65) : vec3(1.,.19,.12);
+        float rim=pow(1.-abs(dot(n,normalize(cameraPosition-wPos))),3.);
+        gl_FragColor=vec4(mix(c*1.1,tint,.25+.45*rim)+.02,.68);
+        return;
+      }
       if(selected) {
         float rim=1.-abs(dot(n,normalize(cameraPosition-wPos)));
         c=mix(c,vec3(1.,.79,.25),.08+.5*rim*rim);
       }
       gl_FragColor=vec4(atmosphere(c),1.);
     `,
-    `uniform sampler2D atlas; uniform bool selected; varying vec2 vTex; varying vec3 paint; varying float height;`
+    `uniform sampler2D atlas; uniform bool selected; uniform float preview; varying vec2 vTex; varying vec3 paint; varying float height;`
   );
   material.vertexColors = true;
   material.side = T.DoubleSide;
