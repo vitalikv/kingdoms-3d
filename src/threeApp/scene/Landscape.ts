@@ -8,13 +8,15 @@ import type { PropHit } from '../interaction/PropPicking';
 import { workerMaterial, sharedUniforms, type SharedUniforms, type Textures } from './Materials';
 import { Foliage } from './Foliage';
 import { TerrainTiles } from './TerrainTiles';
-import { Party } from '../units/Party';
+import { Party, type Spawn } from '../units/Party';
+import { DistantUnits } from '../units/DistantUnits';
 
 export class Landscape {
   public readonly root = new T.Group();
   public readonly env: Environment;
   public readonly at: HeightSampler;
   public readonly party: Party;
+  public readonly distant?: DistantUnits;
   private inspected: PropHit | null = null;
 
   private readonly mirror = new T.PerspectiveCamera();
@@ -23,13 +25,14 @@ export class Landscape {
   private readonly tiles: TerrainTiles;
   private readonly vegetation: Foliage;
 
-  constructor(env: Environment, textures: Textures, wardrobe: Wardrobe, scenery: T.Object3D) {
+  constructor(env: Environment, textures: Textures, wardrobe: Wardrobe, scenery: T.Object3D, extra?: Spawn[], lod?: T.Object3D[]) {
     this.env = env;
     this.at = sampler(env);
     this.uniforms = sharedUniforms(env, textures, this.target.texture);
     this.tiles = new TerrainTiles(this.root, env, this.uniforms);
     this.vegetation = new Foliage(this.root, env, this.uniforms, this.at, scenery);
-    this.party = new Party(env, this.at, wardrobe, workerMaterial(this.uniforms), this.uniforms);
+    this.party = new Party(env, this.at, wardrobe, workerMaterial(this.uniforms), this.uniforms, extra, !!lod);
+    if (lod) this.distant = new DistantUnits(this.party, wardrobe, this.uniforms, lod);
     this.root.add(this.party.root);
   }
 
@@ -73,16 +76,19 @@ export class Landscape {
     this.tiles.showWater(true);
   }
 
+  public get reflection(): T.Camera | null {
+    return this.uniforms.mirrorAmount.value ? this.mirror : null;
+  }
+
   public animate(t: number): void {
     this.uniforms.clock.value = t;
   }
 
   public update(
-    renderer: T.WebGLRenderer,
-    scene: T.Scene,
     camera: T.PerspectiveCamera,
     focus: T.Vector3,
-    distance: number
+    distance: number,
+    reflection = true
   ): void {
     const { uniforms, mirror } = this;
     const air = 1 - smooth(175, 825, distance);
@@ -91,8 +97,8 @@ export class Landscape {
     const strength = 1 - smooth(95, 294, distance);
     const hasWater = this.tiles.update(camera, strength > 0);
     this.vegetation.update(camera, focus, distance, air);
-    uniforms.mirrorAmount.value = hasWater ? strength : 0;
-    if (!hasWater || !strength) return;
+    uniforms.mirrorAmount.value = hasWater && reflection ? strength : 0;
+    if (!uniforms.mirrorAmount.value) return;
 
     // Обновляем отражение при движении камеры или персонажей.
     mirror.position.copy(camera.position);
@@ -103,7 +109,6 @@ export class Landscape {
     mirror.projectionMatrix.elements[9] *= -1;
     mirror.updateMatrixWorld();
     uniforms.mirrorMatrix.value.multiplyMatrices(mirror.projectionMatrix, mirror.matrixWorldInverse);
-    this.reflect(renderer, scene);
   }
 
   public dispose(): void {
@@ -111,6 +116,7 @@ export class Landscape {
     this.tiles.dispose();
     this.vegetation.dispose();
     this.party.dispose();
+    this.distant?.dispose();
     this.uniforms.heights.value.dispose();
     this.uniforms.surface.value.dispose();
     this.target.dispose();

@@ -1,0 +1,33 @@
+#benchmark {
+  position:absolute;z-index:2;top:calc(var(--edge) + var(--top-height) + 10px);left:var(--edge);
+  width:286px;max-width:calc(100% - var(--edge) * 2);max-height:calc(100% - var(--edge) * 2 - var(--top-height) - 12px);
+  overflow:auto;overscroll-behavior:contain;background:#101b1bf5;border:1px solid #c9ab7288;border-radius:5px;
+  box-shadow:0 3px 14px #0005;font:13px/1.5 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+}
+#benchmark:not([open]) {width:fit-content}
+#benchmark summary {padding:8px 12px;color:var(--gold);font:600 16px/1.4 var(--serif);cursor:pointer}
+#benchmark output {display:block;white-space:pre-line;background:#060d0d77;padding:7px 12px;user-select:text}
+#benchmark fieldset {margin:0;padding:6px 12px;border:0;display:grid;grid-template-columns:repeat(3,1fr);gap:4px 7px}
+#benchmark fieldset:first-child {grid-template-columns:repeat(2,1fr);border-bottom:1px solid #c9ab723b}
+#benchmark label {margin:0;min-width:0;font:12px/1.3 "Segoe UI",sans-serif;letter-spacing:normal;text-transform:none}
+#benchmark select,#benchmark button {
+  color:var(--ivory);border:1px solid #9a895a87;border-radius:3px;background:#1f302f;
+  min-height:30px;font:13px "Segoe UI",sans-serif;padding:3px 5px;
+}
+#benchmark select {width:100%;margin-top:1px}
+#benchmark select:focus-visible {outline:1px solid var(--gold)}
+#benchmark .bench-actions {display:flex;gap:8px;padding:0 12px}
+#benchmark button {flex:1}
+#benchmark button:first-child {flex:1.6;background:linear-gradient(#f9db95,#d1a059);color:#2b1d0f;font-weight:600}
+#benchmark button:hover {filter:brightness(1.13)}
+#benchmark>div {padding:7px 12px;color:#dacaa8;font-size:12px}
+.playing:has(#benchmark) #population {width:clamp(146px,12vw,184px)}
+@media(max-width:980px) {
+  .playing:has(#benchmark) #population {width:124px}
+  .playing:has(#benchmark) #population button {font-size:14px;gap:3px}
+}
+@media(max-width:539px) {
+  #benchmark {top:calc(var(--edge) + var(--top-height) * 3 + 19px);max-height:calc(100% - var(--edge) * 2 - var(--top-height) * 3 - 25px)}
+  .selected:has(.show-inventory) #benchmark {display:none}
+  #benchmark summary {font-size:14px}
+}

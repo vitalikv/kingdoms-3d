@@ -7,6 +7,9 @@ import type { Environment } from '../terrain/TerrainTypes';
 import type { Landscape } from '../scene/Landscape';
 import TerrainWorker from './TerrainWorker.ts?worker&inline';
 import type { MainToWorkerMsg, WorkerToMainMsg, OrderState } from './WorkerTypes';
+import { standardTrial, type Trial } from '../../core/Benchmark';
+import { Patrols, settlement } from '../benchmark/SettlementScenario';
+import type { PerformanceMonitor } from '../benchmark/PerformanceMonitor';
 
 type Generation = Extract<MainToWorkerMsg, { type: 'generate' }>;
 
@@ -36,6 +39,10 @@ class RenderWorker {
   private lastFrame = 0;
   private blockedTimer?: number;
   private order?: Extract<WorkerToMainMsg, { type: 'order' }>;
+  private monitor?: PerformanceMonitor;
+  private patrols?: Patrols;
+  private trial?: Trial;
+  private run = 0;
 
   public handle(msg: MainToWorkerMsg): void {
     switch (msg.type) {
@@ -67,6 +74,7 @@ class RenderWorker {
         this.world?.deselect();
         this.updateOrder(false);
         this.view.setViewport(msg.viewport, msg.playing);
+        if (this.trial) this.monitor?.reset(this.trial);
         break;
       case 'blur':
         this.clearInput();
@@ -74,6 +82,24 @@ class RenderWorker {
       default:
         if (!this.view.playing || !this.world || this.pending) return;
         switch (msg.type) {
+          case 'trial': {
+            if (!this.patrols || msg.mapId !== this.mapId) return;
+            // Смена ракурса в панели, как и обычный зум, сохраняет выбор и личные приказы.
+            const restart = msg.recording || this.trial?.walking !== msg.trial.walking || this.trial.omit !== msg.trial.omit;
+            this.trial = msg.trial;
+            this.run = msg.run;
+            if (restart) {
+              this.world.deselect();
+              this.patrols.reset(msg.trial.omit === 'units' ? 0 : msg.trial.walking);
+              this.renderer.setDiagnostic(msg.trial.omit);
+              this.updateOrder(false);
+            }
+            this.view.reset();
+            this.view.distance = msg.trial.distance;
+            this.view.update();
+            this.monitor!.reset(msg.trial, msg.recording);
+            break;
+          }
           case 'style':
           case 'inventory': {
             const { party } = this.world;
@@ -131,6 +157,7 @@ class RenderWorker {
             if (dragging !== this.input.dragging) send({ type: 'drag', active: this.input.dragging });
             if (!action) return;
             if (action !== 'move') {
+              if (this.trial?.omit === 'units') return;
               const accepted = this.world.click(this.view.rayAt(msg.x, msg.y), action);
               this.updateOrder(!accepted);
             }
@@ -149,6 +176,7 @@ class RenderWorker {
   private generate(request: Generation): void {
     this.pending = request;
     if (!this.loaded) return;
+    const started = performance.now();
     if (this.frameId !== undefined) cancelAnimationFrame(this.frameId);
     this.frameId = undefined;
     this.terrain?.terminate();
@@ -158,11 +186,30 @@ class RenderWorker {
     task.onerror = (event) => {
       if (this.terrain === task) reportError(event.message || 'Ошибка генерации карты');
     };
-    task.onmessage = ({ data }: MessageEvent<Environment>) => {
+    task.onmessage = async ({ data }: MessageEvent<Environment>) => {
       task.terminate();
       if (this.terrain !== task) return;
+      const { settlement: options, settings } = request;
+      const start = performance.now();
+      try {
+        const levels = options && options.detail !== 'original' && (options.population > 5 || options.detail !== 'auto')
+          ? await this.renderer.loadLevels() : undefined;
+        if (this.terrain !== task) return;
+        const extra = options ? settlement(data, options, settings.seed) : undefined;
+        this.patrols = undefined;
+        this.world = this.renderer.setMap(data, settings.type, extra, levels, options?.detail);
+      } catch (error) {
+        if (this.terrain === task) reportError(error);
+        return;
+      }
       this.terrain = undefined;
-      this.world = this.renderer.setMap(data, request.settings.type);
+      if (options) {
+        this.monitor ??= this.renderer.createMonitor();
+        this.patrols = new Patrols(this.world.party, data, settings.seed);
+        this.trial = standardTrial;
+        this.renderer.setDiagnostic('none');
+        this.monitor.setup = { settlementMs: performance.now() - start, readyMs: 0 };
+      }
       this.mapId = request.id;
       const population = this.world.party.residents.size;
       this.updateOrder(false);
@@ -170,6 +217,8 @@ class RenderWorker {
       this.lastFrame = performance.now();
       this.renderer.render(this.time, true, false);
       this.renderer.whenFrameReady(() => {
+        if (this.pending || this.mapId !== request.id) return;
+        if (this.monitor) this.monitor.setup.readyMs = performance.now() - started;
         send({ type: 'ready', id: request.id, population });
         this.requestFrame();
       });
@@ -216,23 +265,38 @@ class RenderWorker {
     if (!this.world || this.pending) return;
     const { playing, distance } = this.view;
     const moving = playing && this.input.moving;
-    if (!this.dirty && !this.appearanceChanged && !moving && now - this.lastFrame < 1000 / (playing ? 40 : 26)) {
+    const trial = playing ? this.trial : undefined;
+    const continuous = trial?.continuous;
+    if (!continuous && !this.dirty && !this.appearanceChanged && !moving && now - this.lastFrame < 1000 / (playing ? 40 : 26)) {
       this.requestFrame();
       return;
     }
     const dt = Math.min(0.09, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
+    const monitor = trial ? this.monitor : undefined;
+    monitor?.begin();
     if (!this.reducedMotion) this.time += dt;
     if (moving) this.input.update(dt);
-    const walking = playing && this.world.party.update(dt);
+    const start = monitor ? performance.now() : 0;
+    if (trial) this.patrols!.update();
+    const walking = playing && trial?.omit !== 'units' && this.world.party.update(dt, trial?.omit !== 'poses');
+    const movementMs = monitor ? performance.now() - start : 0;
     if (walking) this.updateOrder();
     const animateWater = !this.reducedMotion && distance <= 720;
-    if (this.dirty || moving || walking || this.appearanceChanged || animateWater) {
+    if (continuous || this.dirty || moving || walking || this.appearanceChanged || animateWater) {
+      monitor?.beginRender();
       this.renderer.render(this.time, this.dirty || moving, walking || this.appearanceChanged);
+      const data = monitor?.finish(this.world.party, movementMs, this.world.distant);
+      if (data) send({ type: 'measurement', mapId: this.mapId, run: this.run, data });
       this.appearanceChanged = false;
       this.dirty = false;
     }
-    if (moving || walking || animateWater) this.requestFrame();
+    if (continuous || moving || walking || animateWater) this.requestFrame();
+    else if (trial) {
+      // При отключённой анимации воды статическая сцена засыпает.
+      this.monitor!.reset(trial);
+      send({ type: 'idle', mapId: this.mapId, run: this.run });
+    }
   };
 }
 

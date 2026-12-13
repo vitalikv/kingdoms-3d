@@ -4,6 +4,8 @@ import scree from '@/assets/gray_rocks_diff_1k.jpg';
 import cliff from '@/assets/rocky_terrain_diff_1k.jpg';
 import rock from '@/assets/rock_3_diff_1k.jpg';
 import models from '@/assets/wardrobe.glb?url';
+import lod1 from '@/assets/wardrobe-lod1.glb?url';
+import lod2 from '@/assets/wardrobe-lod2.glb?url';
 import scenery from '@/assets/scenery.glb?url';
 import RenderWorker from './RenderWorker.ts?worker';
 import type { MainToWorkerMsg, WorkerToMainMsg, PointerMessage, Viewport } from './WorkerTypes';
@@ -36,7 +38,7 @@ export class WorkerManager extends ContextSingleton {
       type: 'init',
       canvas: view,
       mini: minimap,
-      assets: { grass, scree, cliff, rock, models, scenery },
+      assets: { grass, scree, cliff, rock, models, scenery, lod: [lod1, lod2] },
       viewport: this.viewport(),
       reducedMotion: motion.matches,
     });

@@ -8,8 +8,10 @@ import { Landscape } from './Landscape';
 import { loadTextures, makeSky, SUN, type Textures } from './Materials';
 import { Minimap } from './Minimap';
 import { Wardrobe } from '../units/Wardrobe';
-import type { Unit } from '../units/Party';
+import type { Spawn, Unit } from '../units/Party';
 import { Portraits } from './Portraits';
+import type { SettlementSettings, Trial } from '../../core/Benchmark';
+import { PerformanceMonitor } from '../benchmark/PerformanceMonitor';
 
 export class RendererManager extends ContextSingleton {
   private readonly scene = new T.Scene();
@@ -22,6 +24,11 @@ export class RendererManager extends ContextSingleton {
   private scenery!: GLTF;
   private shadowKey = '';
   private landscape?: Landscape;
+  private omit?: Trial['omit'];
+  private lodUrls!: string[];
+  private libraries?: Promise<T.Object3D[]>;
+  private forced?: 1 | 2;
+  private readonly bufferSize = new T.Vector2();
 
   public init(canvas: OffscreenCanvas, mini: OffscreenCanvas, viewport: Viewport): void {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -40,6 +47,7 @@ export class RendererManager extends ContextSingleton {
 
   public async loadAssets(assets: AssetUrls): Promise<void> {
     const loader = new GLTFLoader();
+    this.lodUrls = assets.lod;
     [this.textures, this.wardrobe, this.scenery] = await Promise.all([
       loadTextures(assets),
       loader.loadAsync(assets.models).then((gltf) => new Wardrobe(gltf)),
@@ -48,8 +56,14 @@ export class RendererManager extends ContextSingleton {
     this.scene.add(makeSky(this.textures.noise));
   }
 
-  public setMap(env: Environment, type: number): Landscape {
-    const world = new Landscape(env, this.textures, this.wardrobe, this.scenery.scene);
+  public loadLevels(): Promise<T.Object3D[]> {
+    const loader = new GLTFLoader();
+    return this.libraries ??= Promise.all(this.lodUrls.map(url => loader.loadAsync(url).then(model => model.scene)));
+  }
+
+  public setMap(env: Environment, type: number, extra?: Spawn[], levels?: T.Object3D[], detail?: SettlementSettings['detail']): Landscape {
+    this.forced = detail === 'lod1' ? 1 : detail === 'lod2' ? 2 : undefined;
+    const world = new Landscape(env, this.textures, this.wardrobe, this.scenery.scene, extra, levels);
     this.landscape?.dispose();
     this.landscape = world;
     this.scene.add(world.root);
@@ -59,9 +73,24 @@ export class RendererManager extends ContextSingleton {
     return world;
   }
 
+  public createMonitor(): PerformanceMonitor {
+    return new PerformanceMonitor(this.renderer, CameraManager.inst(), this.sun.shadow.camera, this.wardrobe);
+  }
+
+  public setDiagnostic(omit: Trial['omit']): void {
+    const world = this.landscape!;
+    this.omit = omit;
+    this.renderer.shadowMap.enabled = omit !== 'shadows';
+    this.renderer.shadowMap.needsUpdate = true;
+    world.party.setShadows(omit !== 'cast');
+    if (omit === 'units') world.party.root.removeFromParent();
+    else if (!world.party.root.parent) world.root.add(world.party.root);
+  }
+
   public resize(viewport: Viewport): void {
     const { width, height, pixelRatio } = viewport;
     this.renderer.setDrawingBufferSize(width, height, Math.min(1.6, pixelRatio));
+    this.renderer.getDrawingBufferSize(this.bufferSize);
     CameraManager.inst().setViewport(viewport);
   }
 
@@ -120,11 +149,22 @@ export class RendererManager extends ContextSingleton {
     if (dirty) {
       view.update();
       this.updateLight(focus, distance);
-      landscape.update(renderer, scene, camera, focus, distance);
-    } else if (unitsChanged) {
-      landscape.reflect(renderer, scene);
+      landscape.update(camera, focus, distance, this.omit !== 'reflection');
     }
-    if (view.playing && (dirty || unitsChanged)) this.minimap.draw(landscape, camera, focus);
+    if (dirty || unitsChanged) {
+      if (landscape.distant && this.omit !== 'units') {
+        // Materials.sunlight() fades to zero shadow influence at 405.
+        if (distance >= 405) {
+          renderer.shadowMap.needsUpdate = false;
+          this.shadowKey = '';
+        } else if (dirty) renderer.shadowMap.needsUpdate = true;
+        const light = distance < 405 && this.omit !== 'shadows' && this.omit !== 'cast' ? this.sun : null;
+        landscape.distant.update(landscape.party, camera, this.bufferSize.y,
+          landscape.reflection, light, this.omit !== 'poses', this.forced);
+      }
+      landscape.reflect(renderer, scene);
+      if (view.playing && this.omit !== 'minimap') this.minimap.draw(landscape, camera, focus);
+    }
     landscape.animate(time);
     renderer.render(scene, camera);
   }

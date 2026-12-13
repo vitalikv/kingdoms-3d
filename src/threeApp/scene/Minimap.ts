@@ -86,7 +86,7 @@ export class Minimap {
     ctx.stroke();
 
     const drawUnit = (unit: Unit) => {
-      const p = unit.rig.position;
+      const p = unit.position;
       ctx.beginPath();
       ctx.arc((0.5 + p.x / size) * side, (0.5 + p.z / size) * side, 6, 0, Math.PI * 2);
       ctx.fillStyle = unit === selected ? '#ffca50' : '#fff3cd';
@@ -95,8 +95,10 @@ export class Minimap {
       ctx.fill();
       ctx.stroke();
     };
-    for (const unit of units) if (unit !== selected) drawUnit(unit);
-    if (selected) drawUnit(selected);
+    if (world.party.root.parent) {
+      for (const unit of units) if (unit !== selected) drawUnit(unit);
+      if (selected) drawUnit(selected);
+    }
     const marker = world.sourceMarker;
     if (marker.z > 0) {
       ctx.beginPath();

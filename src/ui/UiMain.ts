@@ -7,6 +7,8 @@ import { bindResourceBar, showSource } from './ResourceBar';
 import { showUnit } from './UnitCard';
 import { InventoryPanel } from './InventoryPanel';
 import { StylePicker } from './StylePicker';
+import { readSettlement } from '@/core/Benchmark';
+import { BenchmarkPanel } from './BenchmarkPanel';
 
 const sizes = ['Малая', 'Средняя', 'Большая'];
 
@@ -37,6 +39,7 @@ export class UiMain extends ContextSingleton {
   private openWhenReady = false;
   private overview = false;
   private pointerOnLeft = false;
+  private benchmark?: BenchmarkPanel;
 
   public init(): void {
     try {
@@ -49,6 +52,8 @@ export class UiMain extends ContextSingleton {
       this.bindControls();
       this.bindFullscreen();
       this.showPopulation = bindResourceBar(element('#settlement'));
+      const options = readSettlement(location.search);
+      if (options) this.benchmark = new BenchmarkPanel(options, msg => this.worker.send(msg), () => this.generate());
       this.generate();
     } catch (error) {
       this.showError(error);
@@ -64,6 +69,12 @@ export class UiMain extends ContextSingleton {
         this.play.disabled = false;
         this.busy.hidden = true;
         if (this.openWhenReady) this.changeMode(true);
+        break;
+      case 'measurement':
+        if (msg.mapId === this.requestId) this.benchmark?.update(msg.run, msg.data);
+        break;
+      case 'idle':
+        if (msg.mapId === this.requestId) this.benchmark?.idle(msg.run);
         break;
       case 'menu':
         this.changeMode(false);
@@ -92,8 +103,9 @@ export class UiMain extends ContextSingleton {
     console.error(error);
     this.busy.hidden = false;
     this.busy.classList.remove('updating');
-    this.busy.textContent =
-      'Не удалось создать карту. Проверьте поддержку WebGL 2 и OffscreenCanvas и обновите страницу.';
+    this.busy.textContent = this.benchmark
+      ? 'Не удалось запустить испытание. ' + (error instanceof Error ? error.message : String(error))
+      : 'Не удалось создать карту. Проверьте поддержку WebGL 2 и OffscreenCanvas и обновите страницу.';
   }
 
   private generate(): void {
@@ -101,10 +113,10 @@ export class UiMain extends ContextSingleton {
     element('#type').textContent = TYPES[type];
     element('#size').textContent = sizes[SIZES.indexOf(size)] + ' · ' + size + ' × ' + size;
     element('#map-name').textContent = TYPES[type];
-    this.openWhenReady = false;
+    this.openWhenReady = !!this.benchmark && (this.requestId === 0 || this.menu.hidden);
     this.busy.classList.toggle('updating', !this.play.disabled);
     this.busy.hidden = false;
-    this.worker.send({ type: 'generate', id: ++this.requestId, settings: this.settings });
+    this.worker.send({ type: 'generate', id: ++this.requestId, settings: this.settings, settlement: this.benchmark?.settlement });
   }
 
   private applySeed(): void {
@@ -128,6 +140,8 @@ export class UiMain extends ContextSingleton {
     element('#overview').hidden = playing;
     this.setOverview(false);
     this.worker.setPlaying(playing);
+    if (playing) this.benchmark?.play(this.requestId, this.settings);
+    else this.benchmark?.stop();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
 

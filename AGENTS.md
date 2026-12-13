@@ -20,11 +20,12 @@
 | [src/threeApp/scene/](src/threeApp/scene/) | Камера, отрисовка ландшафта, растительность, материалы и мини-карта |
 | [src/threeApp/terrain/](src/threeApp/terrain/) | Генерация рельефа, размещение объектов, запасы источников, сетка проходимости и поиск пути |
 | [src/threeApp/units/](src/threeApp/units/) | Расстановка, сборка персонажей, кеш геометрии, выбор, движение и анимация |
+| [src/threeApp/benchmark/](src/threeApp/benchmark/) | Тестовые поселения, автоматические маршруты, сбор и обработка замеров производительности |
 | [src/assets/](src/assets/) | Модели GLB, портреты и иконки WebP, текстуры JPG и [источники текстур](src/assets/credits.md) |
-| [tools/](tools/) | Исходники Blender, экспорт библиотеки персонажей, сборка комплектов, рендер портретов и ходьбы, генератор окружения и скрипт автономной сборки |
+| [tools/](tools/) | Исходники Blender, экспорт библиотеки персонажей, сборка комплектов, рендер портретов и ходьбы, генератор окружения, автоматические замеры и скрипт автономной сборки |
 | [test/](test/) | Тесты карты, персонажей, движения, управления, запасов и контекстов |
 | [docs/](docs/) | [Проект игровой экономики](docs/game-design.md) |
-| [docs/units/](docs/units/) | [Карточка и характеристики персонажей](docs/units/unit-characteristics.md), [модели и производительность](docs/units/unit-models.md), [план модульных персонажей и инвентаря](docs/units/modular-characters.md), изображения персонажей и анимация ходьбы |
+| [docs/units/](docs/units/) | [Карточка и характеристики персонажей](docs/units/unit-characteristics.md), [модели и производительность](docs/units/unit-models.md), [модульные персонажи и инвентарь](docs/units/modular-characters.md), [испытания большого поселения](docs/units/settlement-performance.md), изображения персонажей и анимация ходьбы |
 
 ## Как связаны интерфейс и сцена
 
@@ -42,15 +43,23 @@
 
 ## Жители, инвентарь и карточка
 
-[Party.ts](src/threeApp/units/Party.ts) создаёт для каждой карты свой реестр [Residents](src/core/Residents.ts) в `RenderWorker`. [Roster.ts](src/threeApp/units/Roster.ts) задаёт расстановку и связь стартовых позиций с [шаблонами жителей](src/core/StartingResidents.ts). Для обращения к конкретному жителю используй `UnitId`. У двух жителей с одинаковыми внешностью и экипировкой общие геометрия и материал, отдельные скелеты, маршруты и имущество.
+[Party.ts](src/threeApp/units/Party.ts) создаёт для каждой карты свой реестр [Residents](src/core/Residents.ts) в `RenderWorker`. [Roster.ts](src/threeApp/units/Roster.ts) задаёт расстановку и связь стартовых позиций с [шаблонами жителей](src/core/StartingResidents.ts). Для обращения к конкретному жителю используй `UnitId`. [Unit.ts](src/threeApp/units/Unit.ts) хранит положение, направление, маршрут, вес и фазу шага независимо от наличия скелета. В расчётах движения и на мини-карте используй `unit.position`. Обращение к `unit.detail()`, `mesh`, `rig`, `outfit`, `mixer` или `walk` создаёт полную модель, если её ещё нет.
 
-[ItemCatalog.ts](src/core/ItemCatalog.ts) задаёт варианты мешей и занятые слоты для каждого тела. [Inventory.ts](src/core/Inventory.ts) сохраняет `ItemId` вещи при замене и снятии. Состояние меняй через `Residents.change`. [Appearance.ts](src/core/Appearance.ts) определяет видимые части по внешности и экипировке. [Wardrobe.ts](src/threeApp/units/Wardrobe.ts) объединяет их в один `SkinnedMesh` на жителя. При смене экипировки сохраняются скелет, вес и фаза ходьбы, выбор и маршрут. Кеш удерживает активную геометрию и до 16 свободных комплектов. [RenderWorker.ts](src/threeApp/worker/RenderWorker.ts) запрашивает кадр с обновлением теней и активного отражения только при изменении вида жителя.
+[ItemCatalog.ts](src/core/ItemCatalog.ts) задаёт варианты мешей и занятые слоты для каждого тела. [Inventory.ts](src/core/Inventory.ts) сохраняет `ItemId` вещи при замене и снятии. Состояние меняй через `Residents.change`. [Appearance.ts](src/core/Appearance.ts) определяет видимые части по внешности и экипировке. [Wardrobe.ts](src/threeApp/units/Wardrobe.ts) объединяет их в один `SkinnedMesh` для полной модели жителя. При смене экипировки сохраняются скелет, вес и фаза ходьбы, выбор и маршрут. Кеш удерживает активную геометрию и до 16 свободных комплектов. [RenderWorker.ts](src/threeApp/worker/RenderWorker.ts) запрашивает кадр с обновлением теней и активного отражения только при изменении вида жителя.
 
 В поле `unit` сообщения `order` приходят ID, версия, имя, профессия, возраст, характеристики, тип тела, причёска, борода и ключ портрета. [UnitCard.ts](src/ui/UnitCard.ts) обновляет карточку по ID и версии. При выборе и в ответ на команды `inventory` и `style` воркер также присылает содержимое рюкзака и экипировку. Смена состояния маршрута обновляет только подсказку. Крестик и Esc снимают выделение, сохраняя маршрут.
 
 [InventoryPanel.ts](src/ui/InventoryPanel.ts) показывает [экипировку и рюкзак](docs/units/inventory.webp) рядом с характеристиками или на [отдельной вкладке](docs/units/inventory-mobile.webp). Каталог позволяет добавить любую вещь, по умолчанию видны подходящие. Нажатие на портрет открывает [StylePicker.ts](src/ui/StylePicker.ts). Команда `style` меняет причёску и бороду через `Residents.restyle`, сохраняя экипировку. Обе команды содержат ID карты, ID выбранного жителя и версию. Клавиша Esc сначала закрывает открытый диалог.
 
 При изменении вида головы или плеч [Portraits.ts](src/threeApp/scene/Portraits.ts) обновляет портрет по геометрии в исходной позе и кеширует до 16 снимков. Для исходных комплектов используются WebP.
+
+## Большое поселение
+
+Обычная карта сохраняет пять стартовых жителей. Отдельный режим [BenchmarkPanel](src/ui/BenchmarkPanel.ts) включается параметром `?bench=100`, `?bench=500` или `?bench=1000`. Для контроля есть `?bench=5`. Настройки испытания отделены от `MapSettings`. [SettlementScenario.ts](src/threeApp/benchmark/SettlementScenario.ts) размещает остальных жителей на связных свободных клетках после генерации карты. Движение по коротким отрезкам не запускает массовый поиск пути. Приказ игрока заменяет маршрут выбранного жителя.
+
+При автоматической детализации [DistantUnits.ts](src/threeApp/units/DistantUnits.ts) формирует группы экземпляров по видимой детали и LOD, с отдельными списками для основной камеры, отражения и тени. [UnitLOD.ts](src/threeApp/units/UnitLOD.ts) учитывает размер в буфере отрисовки и предыдущий уровень. Ближние и выбранный жители используют полные сборки. Для дальних `Wardrobe.bake` вычисляет исходную позу и 24 позы каждой походки с учётом занятых рук. Шейдеры цвета и глубины читают одни и те же матрицы. Вне всех проходов сохраняется движение без скелета.
+
+[PerformanceMonitor.ts](src/threeApp/benchmark/PerformanceMonitor.ts) собирает статистику в воркере только в тестовом режиме. [Методика, запуск tools/benchmark.ts и результаты](docs/units/settlement-performance.md) описывают игровой и непрерывный режимы. При изменениях отрисовки повтори сравнение на одной карте с одинаковыми настройками.
 
 ## Ресурсы и население
 
@@ -96,6 +105,12 @@
 & 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/item_icons.py
 ```
 
+После изменения игровой библиотеки обнови [варианты для средних и дальних планов](tools/wardrobe_lod.py). Скрипт читает исходник заново для каждого уровня и экспортирует `src/assets/wardrobe-lod1.glb` и `src/assets/wardrobe-lod2.glb` без изменения `workers.blend`. Сохраняй имена деталей, порядок костей, цвета вершин и маски кожи.
+
+```powershell
+& 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe' --background --factory-startup --disable-autoexec --python-exit-code 1 --python tools/wardrobe_lod.py
+```
+
 Команда для повторной генерации окружения из корня проекта в PowerShell
 
 ```powershell
@@ -108,6 +123,7 @@
 - `npm test` запускает тесты Node.js. Тесты движения используют `src/assets/wardrobe.glb`. Сравнение с исходной пятёркой использует `src/assets/workers.glb`. [workers.test.ts](test/workers.test.ts) также проверяет имена, характеристики и портреты отряда, состав и масштаб `docs/units/base-bodies.glb`, совместимость скелетов и опору стоп при ходьбе в `docs/units/base-walk.glb`. [sources.test.ts](test/sources.test.ts) проверяет `scenery.glb`, размещение, запасы и выбор объектов.
 - [inventory.test.ts](test/inventory.test.ts) проверяет личные вещи, замену, снятие, удаление и отказ без изменения состояния. [movement.test.ts](test/movement.test.ts) проверяет в том числе двух жителей с одной моделью и смену экипировки на ходу.
 - [assembly.test.ts](test/assembly.test.ts) проверяет игровую библиотеку, иконки, совпадение пяти сборок с `outfits.glb` во всех 24 кадрах, повторное использование и освобождение геометрии.
+- [settlement.test.ts](test/settlement.test.ts) проверяет размеры поселения, воспроизводимость, разнообразие комплектов, совместимость LOD, матрицы поз, независимость движения, состав трёх проходов, выбор и подсчёт метрик.
 - [wardrobe.test.ts](test/wardrobe.test.ts) сравнивает скелеты библиотеки с `base-walk.glb`, каталог с `wardrobe.glb` и стартовые комплекты с `outfits.glb`. Проверяет слоты, закрытые участки тела, объединение деталей, общий материал, портреты и ходьбу собранной пятёрки.
 - `npm run build` проверяет типы, собирает сайт в `dist/` и создаёт автономный файл `dist/kingdoms.html` для открытия через `file://`.
 

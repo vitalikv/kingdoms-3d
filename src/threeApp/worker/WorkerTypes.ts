@@ -3,6 +3,8 @@ import type { Inventory, InventoryCommand } from '@/core/Inventory';
 import type { InventoryResult, StyleResult, UnitId, UnitInfo } from '@/core/Residents';
 import type { Style } from '@/core/Appearance';
 import type { SourceInfo } from '../terrain/TerrainTypes';
+import type { Recording, SettlementSettings, Trial } from '@/core/Benchmark';
+import type { Measurement } from '../benchmark/Metrics';
 
 export interface Viewport {
   width: number;
@@ -13,6 +15,7 @@ export interface Viewport {
 
 export interface AssetUrls {
   models: string;
+  lod: string[];
   scenery: string;
   grass: string;
   scree: string;
@@ -38,7 +41,8 @@ export type MainToWorkerMsg =
       viewport: Viewport;
       reducedMotion: boolean;
     }
-  | { type: 'generate'; id: number; settings: MapSettings }
+  | { type: 'generate'; id: number; settings: MapSettings; settlement?: SettlementSettings }
+  | { type: 'trial'; mapId: number; run: number; trial: Trial; recording?: Recording }
   | { type: 'inventory'; mapId: number; unitId: UnitId; version: number; command: InventoryCommand }
   | { type: 'style'; mapId: number; unitId: UnitId; version: number; style: Style }
   | { type: 'resize'; viewport: Viewport }
@@ -55,6 +59,8 @@ export type MainToWorkerMsg =
 export type OrderState = 'blocked' | 'walking' | 'idle';
 
 export type WorkerToMainMsg =
+  | { type: 'measurement'; mapId: number; run: number; data: Measurement }
+  | { type: 'idle'; mapId: number; run: number }
   | { type: 'ready'; id: number; population: number }
   | { type: 'menu' }
   | { type: 'drag'; active: boolean }

@@ -4,16 +4,21 @@ import { visibleParts, type Appearance } from '../../core/Appearance.ts';
 import type { Body } from '../../core/ItemCatalog.ts';
 import type { Resident } from '../../core/Residents.ts';
 
-interface Motion {
+export interface Motion {
   clip: T.AnimationClip;
   arms: Map<string, T.Quaternion>;
 }
 
-interface Outfit {
+export interface Look {
   key: string;
   portraitKey: string;
-  geometry: T.BufferGeometry;
+  appearance: Appearance;
+  parts: string[];
   motion: Motion;
+}
+
+interface Outfit extends Look {
+  geometry: T.BufferGeometry;
   users: number;
 }
 
@@ -104,11 +109,11 @@ function motion(source: T.AnimationClip, skeleton: T.Skeleton, grips: T.SkinnedM
   return { clip: new T.AnimationClip(source.name, source.duration, tracks), arms };
 }
 
-function play(model: Pick<DressedModel, 'mesh' | 'mixer'>, motion: Motion, time: number, weight: number) {
-  for (const [name, rotation] of motion.arms) model.mesh.skeleton.getBoneByName(name)!.quaternion.copy(rotation);
-  const walk = model.mixer.clipAction(motion.clip).setEffectiveWeight(weight).play();
+function play(skeleton: T.Skeleton, mixer: T.AnimationMixer, motion: Motion, time: number, weight: number) {
+  for (const [name, rotation] of motion.arms) skeleton.getBoneByName(name)!.quaternion.copy(rotation);
+  const walk = mixer.clipAction(motion.clip).setEffectiveWeight(weight).play();
   walk.time = time;
-  model.mixer.update(0);
+  mixer.update(0);
   return walk;
 }
 
@@ -127,6 +132,8 @@ export class Wardrobe {
   private readonly motions = new Map<string, Motion>();
   private readonly outfits = new Map<string, Outfit>();
   private readonly unused = new Set<Outfit>();
+  private cacheHits = 0;
+  private assemblies = 0;
   public readonly available: ReadonlySet<string>;
 
   constructor(gltf: GLTF) {
@@ -142,17 +149,10 @@ export class Wardrobe {
     this.available = new Set(this.parts.keys());
   }
 
-  private acquire(resident: Resident): Outfit {
+  public describe(resident: Resident): Look {
     const { appearance, inventory } = resident;
     const keys = visibleParts(appearance, inventory.equipment);
     const key = [appearance.body, appearance.skinTone, appearance.hairTone, ...keys].join('|');
-    const cached = this.outfits.get(key);
-    if (cached) {
-      cached.users++;
-      this.unused.delete(cached);
-      return cached;
-    }
-
     const parts = keys.map((name) => this.parts.get(name)!);
     const grips = parts.filter((part) => part.userData.slot.startsWith('Grip'));
     const clip = appearance.body === 'M' ? 'TrousersWalk'
@@ -167,13 +167,26 @@ export class Wardrobe {
     }
     const bust = parts.filter((part) => portraitSlots.has(part.userData.slot)).map((part) => part.name);
     const portraitKey = [appearance.skinTone, appearance.hairTone, ...bust].join('|');
-    const outfit = { key, portraitKey, geometry: combine(parts, appearance), motion: walk, users: 1 };
-    this.outfits.set(key, outfit);
+    return { key, portraitKey, parts: keys, appearance, motion: walk };
+  }
+
+  private acquire(look: Look): Outfit {
+    const cached = this.outfits.get(look.key);
+    if (cached) {
+      this.cacheHits++;
+      cached.users++;
+      this.unused.delete(cached);
+      return cached;
+    }
+    const parts = look.parts.map(name => this.parts.get(name)!);
+    const outfit = { ...look, geometry: combine(parts, look.appearance), users: 1 };
+    this.assemblies++;
+    this.outfits.set(look.key, outfit);
     return outfit;
   }
 
-  public create(resident: Resident, material: T.Material): DressedModel {
-    const source = this.skins.get(resident.appearance.body)!;
+  private skeleton(body: Body) {
+    const source = this.skins.get(body)!;
     const root = source.bones.find((bone) => !(bone.parent instanceof T.Bone))!.clone();
     const bones = new Map<string, T.Bone>();
     root.traverse((child) => {
@@ -181,20 +194,50 @@ export class Wardrobe {
     });
     // Preserve the exact JOINTS_0 order of the library, independently of traversal order.
     const skeleton = new T.Skeleton(source.bones.map((bone) => bones.get(bone.name)!), source.boneInverses);
-    const outfit = this.acquire(resident);
-    const mesh = new T.SkinnedMesh(outfit.geometry, material);
     const rig = new T.Group();
-    rig.add(root, mesh);
+    rig.add(root);
+    return { rig, skeleton };
+  }
+
+  // One standing pose followed by the 24 samples of a complete stride in rig space.
+  public bake(look: Look): Float32Array {
+    const { rig, skeleton } = this.skeleton(look.appearance.body);
+    const mixer = new T.AnimationMixer(rig);
+    const walk = play(skeleton, mixer, look.motion, 0, 0);
+    const stride = skeleton.bones.length * 16;
+    const poses = new Float32Array(25 * stride);
+    for (let i = 0; i <= 24; i++) {
+      walk.time = i ? (i - 1) * look.motion.clip.duration / 24 : 0;
+      walk.setEffectiveWeight(i ? 1 : 0);
+      mixer.update(0);
+      rig.updateMatrixWorld(true);
+      skeleton.update();
+      poses.set(skeleton.boneMatrices!, i * stride);
+    }
+    mixer.stopAllAction();
+    skeleton.dispose();
+    return poses;
+  }
+
+  public create(resident: Resident, material: T.Material): DressedModel {
+    return this.assemble(this.describe(resident), material);
+  }
+
+  public assemble(look: Look, material: T.Material): DressedModel {
+    const { rig, skeleton } = this.skeleton(look.appearance.body);
+    const outfit = this.acquire(look);
+    const mesh = new T.SkinnedMesh(outfit.geometry, material);
+    rig.add(mesh);
     mesh.bind(skeleton, new T.Matrix4());
     mesh.castShadow = mesh.receiveShadow = true;
     fit(mesh, outfit);
     const mixer = new T.AnimationMixer(rig);
-    const walk = play({ mesh, mixer }, outfit.motion, 0, 0);
-    return { body: resident.appearance.body, rig, mesh, mixer, walk, outfit };
+    const walk = play(skeleton, mixer, outfit.motion, 0, 0);
+    return { body: look.appearance.body, rig, mesh, mixer, walk, outfit };
   }
 
-  public dress(model: DressedModel, resident: Resident): void {
-    const next = this.acquire(resident);
+  public dress(model: DressedModel, look: Look): void {
+    const next = this.acquire(look);
     const previous = model.outfit;
     this.release(previous);
     if (next === previous) return;
@@ -204,7 +247,7 @@ export class Wardrobe {
       const { time, weight } = model.walk;
       model.walk.stop();
       model.mixer.uncacheAction(model.walk.getClip());
-      model.walk = play(model, next.motion, time, weight);
+      model.walk = play(model.mesh.skeleton, model.mixer, next.motion, time, weight);
       model.rig.updateMatrixWorld(true);
     }
   }
@@ -229,5 +272,19 @@ export class Wardrobe {
 
   public clearUnused(): void {
     for (const outfit of this.unused) this.evict(outfit);
+  }
+
+  public stats() {
+    let activeBytes = 0, unusedBytes = 0;
+    for (const { geometry, users } of this.outfits.values()) {
+      let bytes = geometry.index!.array.byteLength;
+      for (const attr of Object.values(geometry.attributes)) bytes += attr.array.byteLength;
+      if (users) activeBytes += bytes;
+      else unusedBytes += bytes;
+    }
+    return {
+      active: this.outfits.size - this.unused.size, unused: this.unused.size,
+      activeBytes, unusedBytes, cacheHits: this.cacheHits, assemblies: this.assemblies,
+    };
   }
 }

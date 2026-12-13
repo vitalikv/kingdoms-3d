@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { randomGenerator } from '../terrain/Terrain';
+import { randomGenerator } from '../terrain/Terrain.ts';
 import type { Environment } from '../terrain/TerrainTypes';
 import type { AssetUrls } from '../worker/WorkerTypes';
 
@@ -132,10 +132,16 @@ export function landscapeMaterial(
   });
 }
 
-export function workerMaterial(uniforms: SharedUniforms) {
+export function workerMaterial(uniforms: SharedUniforms, crowd?: { shader: string; uniforms: Record<string, T.IUniform> }) {
   const material = landscapeMaterial(
     uniforms,
-    `
+    crowd ? `
+    int id=int(cameraPosition.y<0. ? rows.y : rows.x);
+    wPos=animatedPosition(id);
+    wNormal=vec3(0.,1.,0.);
+    paint=color.rgb;
+    dye=mix(vec3(1.),texelFetch(people,ivec2(mask>1.5 ? 3 : 2,id),0).rgb,min(mask,1.));
+    ` : `
     #include <begin_vertex>
     #include <skinbase_vertex>
     #include <skinning_vertex>
@@ -148,6 +154,7 @@ export function workerMaterial(uniforms: SharedUniforms) {
     // Reconstruct the flat face normal without splitting the vertices.
     vec3 n=normalize(cross(dFdx(wPos),dFdy(wPos)));
     vec3 base=sRGBTransferOETF(vec4(paint,1.)).rgb;
+    ${crowd ? 'base=min(base*dye,vec3(1.));' : ''}
     float fill=.16+.18*max(0.,dot(n,normalize(cameraPosition-wPos)));
     vec3 c=light(base,n,sunlight())+base*fill;
     gl_FragColor=vec4(atmosphere(c),1.);
@@ -155,9 +162,14 @@ export function workerMaterial(uniforms: SharedUniforms) {
     `
     #include <skinning_pars_vertex>
     varying vec3 paint;
+    ${crowd ? 'varying vec3 dye;' : ''}
   `
   );
   material.vertexColors = true;
+  if (crowd) {
+    material.vertexShader = crowd.shader + material.vertexShader;
+    Object.assign(material.uniforms, crowd.uniforms);
+  }
   material.side = T.DoubleSide;
   return material;
 }
