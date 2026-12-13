@@ -23,6 +23,7 @@ export class UiMain extends ContextSingleton {
   private readonly seed = element<HTMLInputElement>('#seed');
   private readonly settings: MapSettings = { type: 0, size: SIZES[1], seed: Number(this.seed.value) };
   private readonly worker = WorkerManager.inst();
+  private showPopulation!: ReturnType<typeof bindResourceBar>;
   private readonly orderText: Record<OrderState, string> = {
     blocked: 'Сюда нельзя пройти',
     walking: 'В пути',
@@ -42,7 +43,7 @@ export class UiMain extends ContextSingleton {
       });
       this.bindControls();
       this.bindFullscreen();
-      bindResourceBar(element('#settlement'));
+      this.showPopulation = bindResourceBar(element('#settlement'));
       this.generate();
     } catch (error) {
       this.showError(error);
@@ -54,6 +55,7 @@ export class UiMain extends ContextSingleton {
       case 'ready':
         if (msg.id !== this.requestId) return;
         ResourceManager.inst().reset();
+        this.showPopulation(msg.population, msg.population);
         this.play.disabled = false;
         this.busy.hidden = true;
         if (this.openWhenReady) this.changeMode(true);
@@ -65,6 +67,7 @@ export class UiMain extends ContextSingleton {
         this.canvas.classList.toggle('hold', msg.active);
         break;
       case 'order':
+        if (msg.mapId !== this.requestId) return;
         this.stage.classList.toggle('selected', !!msg.unit);
         showSource(element('#source'), msg.source);
         showUnit(element('#unit'), msg.unit, this.orderText[msg.state]);

@@ -7,20 +7,22 @@ import { AnimationMixer, Box3, LoopOnce, Mesh, SkinnedMesh, Vector3 } from 'thre
 import { SIZES, TYPES } from '../src/core/MapSettings.ts';
 import { PROP_KINDS } from '../src/threeApp/terrain/TerrainTypes.ts';
 import { sampler } from '../src/threeApp/terrain/Terrain.ts';
-import { maxHealth, profiles, unitNames } from '../src/threeApp/units/Roster.ts';
+import { startingResidents } from '../src/core/StartingResidents.ts';
+import { roster, unitNames } from '../src/threeApp/units/Roster.ts';
 
 const names = ['Woodcutter', 'Farmer', 'Miner', 'Archer', 'Swordsman'];
 
 test('у каждого стартового персонажа есть имя, характеристики и портрет', async () => {
   const givenNames = new Set<string>();
   for (const unit of unitNames) {
-    const profile = profiles[unit];
+    const profile = startingResidents[roster[unit].resident];
     assert.ok(profile.givenName.trim() && !givenNames.has(profile.givenName), unit);
     givenNames.add(profile.givenName);
     assert.ok(Number.isInteger(profile.age) && profile.age > 0, unit);
-    assert.equal(profile.health, maxHealth, unit);
+    assert.equal(profile.stats.health, 100, unit);
+    assert.equal(profile.stats.maxHealth, 100, unit);
     for (const key of ['strength', 'agility', 'endurance', 'intelligence'] as const) {
-      const value = profile[key];
+      const value = profile.stats[key];
       assert.ok(Number.isInteger(value) && value >= 1 && value <= 10, `${unit}.${key}`);
     }
     const portrait = await readFile(new URL(`../src/assets/portraits/${unit}.webp`, import.meta.url));

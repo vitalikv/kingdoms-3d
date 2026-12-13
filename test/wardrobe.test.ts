@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { AnimationMixer, Box3, LoopOnce, SkinnedMesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { visibleParts } from '../src/core/Appearance.ts';
+import { itemCatalog } from '../src/core/ItemCatalog.ts';
+import { Residents } from '../src/core/Residents.ts';
+import { startingResidents } from '../src/core/StartingResidents.ts';
 
-const names = ['Boris', 'Daria', 'Prokhor', 'Yaroslav', 'Ratmir'];
+const names = ['Boris', 'Daria', 'Prokhor', 'Yaroslav', 'Ratmir'] as const;
 const regions = ['ArmL', 'ArmR', 'Feet', 'Legs', 'Neck', 'PalmL', 'PalmR', 'Torso'];
 
 async function load(file: string) {
@@ -59,12 +63,46 @@ test('библиотека деталей совпадает с базами п�
   }
 });
 
+test('варианты предметов, закрытые участки и позы кистей совпадают с библиотекой Blender', async () => {
+  const { scene } = await load('wardrobe');
+  const used = new Set<string>();
+  for (const [id, definition] of Object.entries(itemCatalog)) {
+    assert.ok(definition.name.trim() && definition.icon.trim(), id);
+    for (const [body, parts] of Object.entries(definition.variants)) {
+      assert.ok(parts.length > 0, id);
+      assert.equal(new Set(parts.map((part) => part.slot)).size, parts.length, id);
+      for (const { mesh, grip, covers } of parts) {
+        const piece = scene.getObjectByName(mesh);
+        assert.ok(piece instanceof SkinnedMesh && piece.userData.body === body, mesh);
+        used.add(mesh);
+        const data = piece.userData;
+        const expected = data.grip && `${body}_Grip${data.slot.at(-1)}_${data.grip}`;
+        assert.equal(grip, expected, mesh);
+        const hidden = data.covers?.split(' ') ?? [];
+        if (grip) {
+          const hand = scene.getObjectByName(grip);
+          assert.ok(hand instanceof SkinnedMesh && hand.userData.body === body, grip);
+          used.add(grip);
+          hidden.push(...hand.userData.covers.split(' '));
+        }
+        assert.deepEqual([...covers].sort(), hidden.sort(), mesh);
+      }
+    }
+  }
+  scene.traverse((part) => {
+    if (!(part instanceof SkinnedMesh) || part.userData.base) return;
+    if (['Face', 'Hair', 'UnderHat', 'Beard'].includes(part.userData.slot)) return;
+    assert.ok(used.has(part.name), part.name);
+  });
+});
+
 test('каждый стартовый комплект собирается в один меш с нужными частями тела', async () => {
   const { scene: wardrobe } = await load('wardrobe');
   const { scene, animations } = await load('outfits');
   assert.equal(scene.children.length, names.length);
   assert.equal(animations.length, names.length);
   const materials = new Set();
+  const residents = new Residents();
   for (const name of names) {
     const rig = scene.getObjectByName(name + 'Rig')!;
     const mesh = rig.getObjectByName(name);
@@ -72,6 +110,11 @@ test('каждый стартовый комплект собирается в �
     assert.equal(rig.children.filter((o) => o instanceof SkinnedMesh).length, 1);
     materials.add(mesh.material);
     const body = name === 'Daria' ? 'F' : 'M';
+    const resident = residents.get(residents.create(startingResidents[name]))!;
+    const { appearance, inventory } = resident;
+    assert.deepEqual(visibleParts(appearance, inventory.equipment), rig.userData.parts.split(' ').sort(), name);
+    const face = wardrobe.getObjectByName(body + '_Face_' + name)!;
+    assert.deepEqual(appearance.skinTone, face.userData.skinTone ?? [1, 1, 1], name);
     const slots = new Map<string, string>();
     const hidden = new Set<string>();
     let count = 0;

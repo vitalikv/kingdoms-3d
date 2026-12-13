@@ -47,14 +47,13 @@ test('routes go around obstacles, preserve the exact endpoint and reject disconn
   assert.equal(findPath(map, from, { x: 9, z: 0 }), null);
 });
 
-async function setupParty() {
+async function setupParty(names: UnitName[] = ['Archer', 'Woodcutter', 'Farmer', 'Miner', 'Swordsman']) {
   const file = await readFile(new URL('../src/assets/workers.glb', import.meta.url));
   const models = await new GLTFLoader().parseAsync(
     file.buffer.slice(file.byteOffset, file.byteOffset + file.length),
     ''
   );
   const at = (x: number, z: number) => flat(x, z) + x * 0.05;
-  const names: UnitName[] = ['Archer', 'Woodcutter', 'Farmer', 'Miner', 'Swordsman'];
   const workers = names.map((name, i) => {
     const x = (i - 2) * 2;
     return { name, x, y: at(x, 0), z: 0 };
@@ -68,6 +67,39 @@ async function setupParty() {
   };
   return { party, click, uniforms, at };
 }
+
+test('два лесоруба используют общую геометрию, сохраняя личные вещи, позу и маршрут', async () => {
+  const { party, click } = await setupParty(['Woodcutter', 'Woodcutter']);
+  const [first, second] = party.units;
+  const { residents } = party;
+  assert.notEqual(first.id, second.id);
+  assert.equal(first.mesh.geometry, second.mesh.geometry);
+  assert.equal(first.mesh.material, second.mesh.material);
+  assert.notEqual(first.mesh.skeleton, second.mesh.skeleton);
+  assert.notEqual(first.mesh.skeleton.bones[0], second.mesh.skeleton.bones[0]);
+  const neighbor = residents.get(second.id);
+  click(-4, 0, 'select');
+  click(-4, 3, 'command');
+  party.update(0.08);
+  const time = first.walk.time;
+  const path = structuredClone(first.path);
+  assert.ok(time > 0 && path.length > 0);
+  const added = residents.change(first.id, { type: 'add', definitionId: 'workBoots' });
+  assert.ok(added.ok);
+  assert.ok(residents.change(first.id, { type: 'equip', itemId: added.itemId }).ok);
+  assert.equal(first.walk.time, time);
+  assert.deepEqual(first.path, path);
+  assert.equal(party.selected, first);
+  click(-2, 0, 'select');
+  assert.equal(party.selected, second);
+  assert.equal(residents.get(second.id), neighbor);
+  assert.equal(second.walk.time, 0);
+  party.deselect();
+  party.update(0.08);
+  assert.ok(first.walk.time > time);
+  assert.equal(residents.get(first.id)!.inventory.equipment.shoes?.id, added.itemId);
+  party.dispose();
+});
 
 test('ЛКМ по земле снимает выделение и сохраняет маршрут, заданный ПКМ', async () => {
   const { party, click, uniforms } = await setupParty();

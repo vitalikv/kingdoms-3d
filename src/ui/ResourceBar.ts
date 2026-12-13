@@ -1,5 +1,4 @@
 import { ResourceManager, resourceKinds, type ResourceKind } from '@/core/ResourceManager';
-import { unitNames } from '@/threeApp/units/Roster';
 import { sourceResource } from '@/threeApp/terrain/Resources';
 import type { PropKind, SourceInfo } from '@/threeApp/terrain/TerrainTypes';
 import icons from './resources.svg?raw';
@@ -42,7 +41,7 @@ export function showSource(card: HTMLElement, source: SourceInfo | null): void {
   bar.value = remaining;
 }
 
-export function bindResourceBar(bar: HTMLElement): void {
+export function bindResourceBar(bar: HTMLElement): (population: number, capacity: number) => void {
   const manager = ResourceManager.inst();
   const resources = bar.querySelector<HTMLElement>('#resources')!;
   const counters = new Map<ResourceKind, (amount: number) => void>();
@@ -104,8 +103,6 @@ export function bindResourceBar(bar: HTMLElement): void {
     update(manager.get(kind));
   }
   manager.onChange = (kind, amount) => counters.get(kind)!(amount);
-  const population = counter(bar.querySelector<HTMLElement>('#population')!, 'population');
-  population(unitNames.length, unitNames.length);
 
   document.addEventListener('pointerdown', (event) => {
     if (active && !active.contains(event.target as Node)) show(null);
@@ -116,4 +113,5 @@ export function bindResourceBar(bar: HTMLElement): void {
       show(null);
     }
   });
+  return counter(bar.querySelector<HTMLElement>('#population')!, 'population');
 }

@@ -26,6 +26,14 @@ afterEach(() => {
   CameraManager.destroyAllInstances();
 });
 
+test('при выходе из меню первый клик до отрисовки кадра попадает в отряд', () => {
+  const { view } = setup();
+  view.setViewport(viewport, false);
+  view.update();
+  view.setViewport(viewport, true);
+  assert.ok(view.rayAt(450, 300).ray.distanceToPoint(view.focus) < 1e-8);
+});
+
 test('луч через центр кадра проходит через точку фокуса после изменения размера', () => {
   const { view } = setup();
   assert.ok(view.rayAt(450, 300).ray.distanceToPoint(view.focus) < 1e-8);

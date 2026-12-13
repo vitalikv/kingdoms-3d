@@ -1,6 +1,8 @@
 import * as T from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { Residents, type UnitId } from '../../core/Residents.ts';
+import { startingResidents } from '../../core/StartingResidents.ts';
 import type { ClickAction } from '../interaction/InputManager';
 import { findPath, terrainHit } from '../terrain/Navigation.ts';
 import type { HeightSampler, NavigationGrid, PointXZ, StartingParty } from '../terrain/TerrainTypes.ts';
@@ -13,6 +15,7 @@ type PartyMap = NavigationGrid & { step: number; start: Pick<StartingParty, 'wor
 type Markers = Record<'selection' | 'destination', T.IUniform<T.Vector3>>;
 
 export interface Unit {
+  readonly id: UnitId;
   name: UnitName;
   mesh: T.SkinnedMesh;
   rig: T.Object3D;
@@ -55,7 +58,8 @@ function advance(unit: Unit, dt: number, at: HeightSampler): boolean {
 
 /** Отряд принадлежит конкретной карте и освобождается вместе с ней. */
 export class Party {
-  public readonly root: T.Object3D;
+  public readonly root = new T.Group();
+  public readonly residents = new Residents();
   public readonly units: Unit[];
   private readonly env: PartyMap;
   private readonly at: HeightSampler;
@@ -70,11 +74,14 @@ export class Party {
     this.at = at;
     this.paint = paint;
     this.uniforms = uniforms;
-    this.root = clone(models.scene);
     this.units = env.start.workers.map(({ name, x, y, z }) => {
-      const mesh = this.root.getObjectByName(name);
-      if (!(mesh instanceof T.SkinnedMesh) || !mesh.parent) throw new Error('Не найдена модель ' + name);
-      const rig = mesh.parent;
+      const template = models.scene.getObjectByName(name + 'Rig');
+      if (!template) throw new Error('Не найден скелет ' + name);
+      // У жителей с одной моделью общая геометрия, но разные скелеты и фазы шага.
+      const rig = clone(template);
+      const mesh = rig.getObjectByName(name);
+      if (!(mesh instanceof T.SkinnedMesh)) throw new Error('Не найдена модель ' + name);
+      this.root.add(rig);
       rig.position.set(x, y - 0.018, z);
       rig.rotation.y = env.start.yaw;
       mesh.material = paint;
@@ -84,6 +91,7 @@ export class Party {
       if (!clip) throw new Error('Не найдена анимация ' + name + 'Walk');
       const walk = mixer.clipAction(clip).setEffectiveWeight(0).play();
       return {
+        id: this.residents.create(startingResidents[roster[name].resident]),
         name,
         mesh,
         rig,

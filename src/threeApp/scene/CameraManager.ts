@@ -47,6 +47,8 @@ export class CameraManager extends ContextSingleton {
     if (playing !== undefined) {
       this.inGame = playing;
       this.reset();
+      // Первый клик по отряду может прийти до первого игрового кадра.
+      if (playing && this.world) this.update();
     } else if (!this.playing || this.overview) {
       this.reset(this.overview);
     }

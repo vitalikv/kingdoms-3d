@@ -1,6 +1,7 @@
 import type { MapSettings } from '@/core/MapSettings';
+import type { Inventory, InventoryCommand } from '@/core/Inventory';
+import type { InventoryResult, UnitId, UnitInfo } from '@/core/Residents';
 import type { SourceInfo } from '../terrain/TerrainTypes';
-import type { UnitName } from '../units/Roster';
 
 export interface Viewport {
   width: number;
@@ -37,6 +38,7 @@ export type MainToWorkerMsg =
       reducedMotion: boolean;
     }
   | { type: 'generate'; id: number; settings: MapSettings }
+  | { type: 'inventory'; mapId: number; unitId: UnitId; version: number; command: InventoryCommand }
   | { type: 'resize'; viewport: Viewport }
   | { type: 'mode'; playing: boolean; viewport: Viewport }
   | { type: 'motion'; reducedMotion: boolean }
@@ -51,8 +53,16 @@ export type MainToWorkerMsg =
 export type OrderState = 'blocked' | 'walking' | 'idle';
 
 export type WorkerToMainMsg =
-  | { type: 'ready'; id: number }
+  | { type: 'ready'; id: number; population: number }
   | { type: 'menu' }
   | { type: 'drag'; active: boolean }
-  | { type: 'order'; unit: UnitName | null; state: OrderState; source: SourceInfo | null }
+  | {
+      type: 'order';
+      mapId: number;
+      unit: UnitInfo | null;
+      state: OrderState;
+      source: SourceInfo | null;
+      inventory?: Inventory;
+      result?: InventoryResult;
+    }
   | { type: 'error'; message: string };

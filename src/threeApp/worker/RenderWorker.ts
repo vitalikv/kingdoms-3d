@@ -1,4 +1,5 @@
 import { MathUtils } from 'three';
+import type { InventoryResult } from '@/core/Residents';
 import { InputManager } from '../interaction/InputManager';
 import { CameraManager } from '../scene/CameraManager';
 import { RendererManager } from '../scene/RendererManager';
@@ -22,6 +23,7 @@ class RenderWorker {
   private readonly input = InputManager.inst();
   private readonly renderer = RendererManager.inst();
   private world?: Landscape;
+  private mapId = 0;
   private terrain?: Worker;
   private pending?: Generation;
   private loaded = false;
@@ -70,6 +72,13 @@ class RenderWorker {
       default:
         if (!this.view.playing || !this.world || this.pending) return;
         switch (msg.type) {
+          case 'inventory': {
+            const { party } = this.world;
+            if (msg.mapId !== this.mapId || msg.unitId !== party.selected?.id) return;
+            const result = party.residents.change(msg.unitId, msg.command, msg.version);
+            this.updateOrder(undefined, result);
+            return;
+          }
           case 'north':
             this.view.north();
             break;
@@ -143,36 +152,43 @@ class RenderWorker {
       if (this.terrain !== task) return;
       this.terrain = undefined;
       this.world = this.renderer.setMap(data, request.settings.type);
+      this.mapId = request.id;
+      const population = this.world.party.residents.size;
       this.updateOrder(false);
       this.pending = undefined;
       this.lastFrame = performance.now();
       this.renderer.render(this.time, true, false);
       this.renderer.whenFrameReady(() => {
-        send({ type: 'ready', id: request.id });
+        send({ type: 'ready', id: request.id, population });
         this.requestFrame();
       });
     };
     task.postMessage(request.settings);
   }
 
-  private updateOrder(blocked?: boolean): void {
+  private updateOrder(blocked?: boolean, result?: InventoryResult): void {
     if (blocked !== undefined) {
       clearTimeout(this.blockedTimer);
       this.blockedTimer = blocked ? setTimeout(() => this.updateOrder(false), 1550) : undefined;
     }
-    const selected = this.world?.party.selected;
+    const party = this.world?.party;
+    const selected = party?.selected;
     const source = this.world?.source ?? null;
-    const unit = selected?.name ?? null;
     const state: OrderState =
       this.blockedTimer !== undefined ? 'blocked' : selected?.path.length ? 'walking' : 'idle';
     const previous = this.order?.source;
+    const changed = this.order?.mapId !== this.mapId || this.order?.unit?.id !== selected?.id;
     if (
-      this.order?.unit === unit && this.order.state === state &&
+      !changed && !result && this.order?.state === state &&
       previous?.kind === source?.kind && previous?.remaining === source?.remaining &&
       previous?.capacity === source?.capacity
     ) return;
-    this.order = { type: 'order', unit, state, source };
-    send(this.order);
+    const unit = selected ? party.residents.info(selected.id) : null;
+    this.order = { type: 'order', mapId: this.mapId, unit, state, source };
+    // Маршрут меняет только подсказку. Рюкзак нужен при выборе и в ответ на команду.
+    if (selected && (changed || result)) {
+      send({ ...this.order, inventory: party.residents.get(selected.id)!.inventory, result });
+    } else send(this.order);
   }
 
   private requestFrame(dirty = false): void {
