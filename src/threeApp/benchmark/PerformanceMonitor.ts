@@ -77,7 +77,6 @@ export class PerformanceMonitor {
     // и по умолчанию сбрасывает счётчики между проходами. Берём реальные
     // приращения после отправки каждой команды, включая instanced-геометрию.
     const { info, renderBufferDirect } = renderer;
-    info.autoReset = false;
     renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
       const { calls, triangles } = info.render;
       renderBufferDirect.call(renderer, camera, scene, geometry, material, object, group);
@@ -107,7 +106,6 @@ export class PerformanceMonitor {
 
   public begin(): void {
     this.start = performance.now();
-    this.renderer.info.reset();
     this.passes = counters();
     if (!this.previous) this.warmUntil += this.start;
     else if (this.duration && !this.measured && this.previous >= this.warmUntil) {

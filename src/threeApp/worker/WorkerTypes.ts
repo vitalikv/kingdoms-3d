@@ -5,6 +5,7 @@ import type { Style } from '@/core/Appearance';
 import type { SourceInfo } from '../terrain/TerrainTypes';
 import type { Recording, SettlementSettings, Trial } from '@/core/Benchmark';
 import type { Measurement } from '../benchmark/Metrics';
+import type { RenderSample } from '../scene/RenderStatistics';
 
 export interface Viewport {
   width: number;
@@ -61,7 +62,8 @@ export type OrderState = 'blocked' | 'walking' | 'idle';
 export type WorkerToMainMsg =
   | { type: 'measurement'; mapId: number; run: number; data: Measurement }
   | { type: 'idle'; mapId: number; run: number }
-  | { type: 'ready'; id: number; population: number }
+  | { type: 'statistics'; mapId: number; data: RenderSample }
+  | { type: 'ready'; id: number; population: number; readyMs: number }
   | { type: 'menu' }
   | { type: 'drag'; active: boolean }
   | {

@@ -32,6 +32,8 @@ export class RendererManager extends ContextSingleton {
 
   public init(canvas: OffscreenCanvas, mini: OffscreenCanvas, viewport: Viewport): void {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // У кадра один общий счётчик для теней, отражения и основной камеры.
+    this.renderer.info.autoReset = false;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = T.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -139,9 +141,14 @@ export class RendererManager extends ContextSingleton {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
+  public get frameCounts() {
+    return this.renderer.info.render;
+  }
+
   public render(time: number, dirty: boolean, unitsChanged: boolean): void {
     const { renderer, scene, landscape } = this;
     if (!landscape) return;
+    renderer.info.reset();
     const view = CameraManager.inst();
     const { camera, focus, distance } = view;
 

@@ -9,6 +9,7 @@ import { InventoryPanel } from './InventoryPanel';
 import { StylePicker } from './StylePicker';
 import { readSettlement } from '@/core/Benchmark';
 import { BenchmarkPanel } from './BenchmarkPanel';
+import { WebGLStats } from './WebGLStats';
 
 const sizes = ['Малая', 'Средняя', 'Большая'];
 
@@ -40,6 +41,7 @@ export class UiMain extends ContextSingleton {
   private overview = false;
   private pointerOnLeft = false;
   private benchmark?: BenchmarkPanel;
+  private readonly statistics = new WebGLStats();
 
   public init(): void {
     try {
@@ -66,9 +68,13 @@ export class UiMain extends ContextSingleton {
         if (msg.id !== this.requestId) return;
         ResourceManager.inst().reset();
         this.showPopulation(msg.population, msg.population);
+        this.statistics.ready(msg.readyMs);
         this.play.disabled = false;
         this.busy.hidden = true;
         if (this.openWhenReady) this.changeMode(true);
+        break;
+      case 'statistics':
+        if (msg.mapId === this.requestId) this.statistics.update(msg.data);
         break;
       case 'measurement':
         if (msg.mapId === this.requestId) this.benchmark?.update(msg.run, msg.data);

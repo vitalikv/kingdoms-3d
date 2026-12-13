@@ -1,0 +1,57 @@
+#webgl-stats {
+  --stats-top:var(--edge);
+  --stats-height:var(--top-height,44px);
+  position:absolute;z-index:3;top:var(--stats-top);right:var(--edge);
+  font-variant-numeric:tabular-nums;pointer-events:none;
+}
+#stats-button {
+  display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:1fr 1fr;gap:0 10px;
+  height:var(--stats-height);width:156px;margin-right:calc(var(--stats-height) + 10px);
+  padding:4px 11px;text-align:left;font-size:12px;line-height:1;pointer-events:auto;
+}
+#stats-button svg {grid-row:span 2;width:20px;height:20px}
+#stats-button b {text-align:right;color:var(--ivory);font-size:14px}
+#stats-button[aria-expanded=true] {border-color:var(--gold);background:#343528}
+#stats-panel {
+  position:fixed;right:var(--edge);top:clamp(0px,var(--stats-top) + var(--stats-height) + 8px,100% - 180px);
+  width:min(288px,100% - var(--edge) * 2);max-height:100%;overflow:auto;pointer-events:auto;
+  border:1px solid #c9ab72aa;border-radius:5px;background:#101b1bfa;box-shadow:0 4px 14px #0006;
+}
+#stats-panel header {
+  display:flex;align-items:center;justify-content:space-between;padding-left:15px;
+  border-bottom:1px solid #c9ab724d;background:linear-gradient(#263330,#192523);
+  color:var(--gold);cursor:grab;touch-action:none;
+}
+#stats-panel header:active {cursor:grabbing}
+#stats-title {font:600 17px/1.2 var(--serif)}
+#stats-panel button {width:40px;height:40px}
+#stats-panel dl {display:grid;grid-template-columns:1fr auto;gap:8px;margin:12px 15px 15px;font-size:14px}
+#stats-panel dt {color:#ebd9b8}
+#stats-panel dd {margin:0;text-align:right;font-weight:600;white-space:nowrap}
+
+@media(max-width:1199px) {
+  .playing #webgl-stats {--stats-top:calc(var(--edge) + var(--top-height) + 10px);--stats-height:44px}
+  .playing #stats-button {margin-right:0}
+}
+@media(max-height:540px) {
+  #webgl-stats,.playing #webgl-stats {--stats-height:37px}
+  #stats-button {padding-block:3px}
+}
+@media(max-width:639px) {
+  .playing:has(#stats-panel:not([hidden])) #benchmark {display:none}
+}
+@media(max-width:539px) {
+  .playing #webgl-stats {--stats-top:calc(var(--edge) + var(--top-height) * 3 + 19px)}
+  #stats-button {grid-template-columns:1fr auto;width:124px;gap:0 6px;padding-inline:8px}
+  #stats-button svg {display:none}
+  .selected:has(.show-inventory) #webgl-stats {display:none}
+}
+@media(max-width:479px) {
+  #benchmark[open] {width:100%}
+  #benchmark[open] summary {position:sticky;top:0;padding-block:14px;background:#101b1b}
+  .playing:has(#benchmark[open]) #stats-button {height:37px;margin:6px 6px 0 0;padding-block:3px}
+}
+@media(max-width:369px) {
+  #stage:not(.playing) #overview span {display:none}
+  #benchmark summary span {display:none}
+}

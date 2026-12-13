@@ -227,6 +227,25 @@
         </button>
       </section>
     </section>
+    <div id="webgl-stats">
+      <button id="stats-button" class="tool" type="button" aria-expanded="false" aria-controls="stats-panel" title="Статистика WebGL">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19h18M5 15v-4m5 4V5m5 10V9m5 6V3"/></svg>
+        <span>FPS</span><b data-stat="fps">—</b>
+        <span>Draw calls</span><b data-stat="calls">—</b>
+      </button>
+      <section id="stats-panel" hidden aria-labelledby="stats-title">
+        <header>
+          <strong id="stats-title">Статистика WebGL</strong>
+          <button type="button" aria-label="Закрыть статистику"><svg aria-hidden="true"><use href="#close"/></svg></button>
+        </header>
+        <dl>
+          <dt>FPS</dt><dd data-stat="fps">—</dd>
+          <dt>Draw calls</dt><dd data-stat="calls">—</dd>
+          <dt>Число треугольников</dt><dd data-stat="triangles">—</dd>
+          <dt>Подготовка карты</dt><dd data-stat="ready">—</dd>
+        </dl>
+      </section>
+    </div>
     <div id="busy" role="status">Создаём карту…</div>
   </main>
   <script type="module" src="/src/main.ts"></script>

@@ -18,6 +18,7 @@ export class BenchmarkPanel {
   private readonly root = document.createElement('details');
   private readonly form = document.createElement('form');
   private readonly title = document.createElement('summary');
+  private readonly rate = document.createElement('span');
   private readonly output = document.createElement('output');
   private readonly status = document.createElement('div');
   private readonly reports: object[] = [];
@@ -34,7 +35,7 @@ export class BenchmarkPanel {
     this.settlement = options;
     this.root.id = 'benchmark';
     this.root.open = window.innerWidth > 760;
-    this.title.textContent = 'Большое поселение';
+    this.title.append('Поселение', this.rate);
     this.form.innerHTML = `
       <fieldset>
         ${field('population', 'Жителей', populations)}
@@ -142,14 +143,14 @@ export class BenchmarkPanel {
   public idle(run: number): void {
     if (run !== this.run) return;
     this.stop();
-    this.title.textContent = 'Поселение · Пауза';
+    this.rate.textContent = ' · Пауза';
     this.output.textContent = 'Игра остановила отрисовку в покое. Для замера выберите «Без лимита».';
   }
 
   public update(run: number, data: Measurement): void {
     if (run !== this.run) return;
     const { frame, cpu, gpu, total, passes, memory, wardrobe } = data;
-    this.title.textContent = `Поселение · ${format(data.fps)} FPS`;
+    this.rate.textContent = ` · ${format(data.fps)} FPS`;
     const pass = (p: typeof total) => format(Math.round(p.calls));
     this.output.textContent = [
       `В кадре ${Math.round(passes.main.residents)} из ${data.population} · Идут ${data.walking}`,

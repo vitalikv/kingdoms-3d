@@ -3,6 +3,7 @@ import type { InventoryResult, StyleResult } from '@/core/Residents';
 import { InputManager } from '../interaction/InputManager';
 import { CameraManager } from '../scene/CameraManager';
 import { RendererManager } from '../scene/RendererManager';
+import { RenderStatistics, type RenderSample } from '../scene/RenderStatistics';
 import type { Environment } from '../terrain/TerrainTypes';
 import type { Landscape } from '../scene/Landscape';
 import TerrainWorker from './TerrainWorker.ts?worker&inline';
@@ -25,6 +26,7 @@ class RenderWorker {
   private readonly view = CameraManager.inst();
   private readonly input = InputManager.inst();
   private readonly renderer = RendererManager.inst();
+  private readonly statistics = new RenderStatistics();
   private world?: Landscape;
   private mapId = 0;
   private terrain?: Worker;
@@ -70,6 +72,7 @@ class RenderWorker {
         this.view.reset(msg.enabled);
         break;
       case 'mode':
+        this.statistics.reset();
         this.clearInput();
         this.world?.deselect();
         this.updateOrder(false);
@@ -88,6 +91,7 @@ class RenderWorker {
             const restart = msg.recording || this.trial?.walking !== msg.trial.walking || this.trial.omit !== msg.trial.omit;
             this.trial = msg.trial;
             this.run = msg.run;
+            this.statistics.reset();
             if (restart) {
               this.world.deselect();
               this.patrols.reset(msg.trial.omit === 'units' ? 0 : msg.trial.walking);
@@ -174,6 +178,7 @@ class RenderWorker {
   }
 
   private generate(request: Generation): void {
+    this.statistics.reset();
     this.pending = request;
     if (!this.loaded) return;
     const started = performance.now();
@@ -218,8 +223,9 @@ class RenderWorker {
       this.renderer.render(this.time, true, false);
       this.renderer.whenFrameReady(() => {
         if (this.pending || this.mapId !== request.id) return;
-        if (this.monitor) this.monitor.setup.readyMs = performance.now() - started;
-        send({ type: 'ready', id: request.id, population });
+        const readyMs = performance.now() - started;
+        if (this.monitor) this.monitor.setup.readyMs = readyMs;
+        send({ type: 'ready', id: request.id, population, readyMs });
         this.requestFrame();
       });
     };
@@ -283,18 +289,25 @@ class RenderWorker {
     const movementMs = monitor ? performance.now() - start : 0;
     if (walking) this.updateOrder();
     const animateWater = !this.reducedMotion && distance <= 720;
-    if (continuous || this.dirty || moving || walking || this.appearanceChanged || animateWater) {
+    const running = continuous || moving || walking || animateWater;
+    if (running || this.dirty || this.appearanceChanged) {
       monitor?.beginRender();
       this.renderer.render(this.time, this.dirty || moving, walking || this.appearanceChanged);
       const data = monitor?.finish(this.world.party, movementMs, this.world.distant);
       if (data) send({ type: 'measurement', mapId: this.mapId, run: this.run, data });
+      const sample = this.statistics.sample(now, this.renderer.frameCounts);
+      if (sample) send({ type: 'statistics', mapId: this.mapId, data: sample });
       this.appearanceChanged = false;
       this.dirty = false;
     }
-    if (continuous || moving || walking || animateWater) this.requestFrame();
-    else if (trial) {
-      // При отключённой анимации воды статическая сцена засыпает.
-      this.monitor!.reset(trial);
+    if (running) this.requestFrame();
+    else this.statistics.scheduleIdle(this.renderer.frameCounts, this.onIdle);
+  };
+
+  private readonly onIdle = (data: RenderSample): void => {
+    send({ type: 'statistics', mapId: this.mapId, data });
+    if (this.view.playing && this.trial) {
+      this.monitor!.reset(this.trial);
       send({ type: 'idle', mapId: this.mapId, run: this.run });
     }
   };
