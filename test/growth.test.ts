@@ -21,6 +21,61 @@ test('рост проходит обычную карту без цели в в�
   assert.equal(result.sequence.length, kinds.length);
 });
 
+test('рудокоп получает руду по специальности и не разворачивается с пустыми руками при изменении запаса', () => {
+  const v = start(settings);
+  try {
+    const g = v.party.gathering;
+    v.stock.set('stone', 72);
+    v.stock.set('clay', 24);
+    v.stock.set('ironOre', 3);
+    v.stock.set('food', 20);
+    v.ai.setEnabled(true, true);
+    tick(v, 1);
+    const miner = v.units.find(u => v.party.residents.get(u.id)!.profession === 'miner')!;
+    assert.equal(g.info(miner.id).resource, 'ironOre');
+    assert.equal(g.info(miner.id).stage, 'approach');
+    const target = g.save(miner.id).target;
+    // Другая поставка закрыла дефицит, пока рудокоп ещё идёт.
+    v.stock.set('ironOre', 4);
+    for (let t = 0; t < 60 && v.stock.get('ironOre') === 4; t++) {
+      const { stage, amount } = g.info(miner.id);
+      if (!amount) assert.deepEqual(g.save(miner.id).target, target);
+      if (stage === 'delivery') assert.ok(amount > 0);
+      tick(v, 1);
+    }
+    assert.ok(v.stock.get('ironOre') > 4);
+    assert.equal(g.info(miner.id).amount, 0);
+  } finally { v.party.dispose(); }
+});
+
+test('при автоматической добыче жители не делят один источник и не бросают рейс ради стройки', () => {
+  const v = start(settings);
+  try {
+    const g = v.party.gathering;
+    v.ai.setEnabled(true, true);
+    let delivery = false, reserve = false;
+    for (let i = 0; i < 880 * 4; i++) {
+      tick(v, .25);
+      const taken = new Set<string>();
+      for (const u of v.units) {
+        const { target, stage, cargo } = g.save(u.id);
+        if (u.path.length) assert.ok(stage || v.jobs.has(u), 'маршрут без задания');
+        if (v.jobs.has(u) && !stage) assert.equal(cargo, undefined);
+        if (stage === 'delivery') {
+          assert.ok(cargo && cargo.amount > 0);
+          delivery = true;
+        } else if (target) {
+          const key = [target.patch, target.kind, target.index].join('/');
+          assert.ok(!taken.has(key), 'повторное назначение на ' + key);
+          taken.add(key);
+        }
+        if (v.idle(u) && v.ai.idleTask(u).includes('В резерве')) reserve = true;
+      }
+    }
+    assert.ok(delivery && reserve && v.ai.traded);
+  } finally { v.party.dispose(); }
+});
+
 test('нехватка жилья и еды приводит к дополнительным домам и полям, каждое приглашение обеспечено', () => {
   const v = start(settings);
   try {

@@ -1,11 +1,9 @@
 import { builders, inviteCost, kinds, plans, recipes, trades, type BuildingKind } from '../../core/Buildings.ts';
 import { professions } from '../../core/Residents.ts';
 import type { Building } from '../terrain/Construction.ts';
-import type { PropHit } from '../interaction/PropPicking.ts';
-import { sourceResource } from '../terrain/Resources.ts';
 import type { Unit } from '../units/Party.ts';
 import type { Village } from '../units/Village.ts';
-import { economy, priority, standardPolicy, type Economy, type Policy } from './Economy.ts';
+import { add, economy, priority, standardPolicy, type Economy, type Policy } from './Economy.ts';
 import { Growth } from './Growth.ts';
 import { distance, Sites } from './Sites.ts';
 import { Supply } from './Supply.ts';
@@ -45,10 +43,12 @@ export class SettlementAI {
 
   public release(u: Unit) { this.supply.assigned.delete(u); }
 
-  public endTrip(u: Unit, hit: PropHit, automatic: boolean) {
-    if (!this.enabled || (!automatic && !this.supply.assigned.has(u))) return false;
-    return !hit.patch.remaining[hit.kind][hit.index] ||
-      !!this.needs && this.needs.need(sourceResource[hit.kind]) <= 0;
+  public idleTask(u: Unit) { return this.supply.idleTask(u); }
+
+  public endTrip(u: Unit, automatic: boolean) {
+    // После разгрузки следующий рейс выбирается по новой смете. Ручную
+    // добычу житель продолжает у своего источника, пока действует приказ.
+    return this.enabled && (automatic || this.supply.assigned.has(u));
   }
 
   public save(units: Unit[]): AIState {
@@ -73,8 +73,8 @@ export class SettlementAI {
       case 'kiln': return e.projected.bricks < (e.cost.bricks ?? 0);
       case 'smithy': return e.projected.tools < (e.cost.tools ?? 0) &&
         e.projected.boards >= e.reservedBoards + recipes.smithy.input.boards;
-      case 'lodge': return e.need('wood') > 0;
-      case 'quarry': return e.need('stone') > 0;
+      case 'lodge': return e.unassigned('wood') > 0;
+      case 'quarry': return e.unassigned('stone') > 0;
       default: return true;
     }
   }
@@ -104,12 +104,8 @@ export class SettlementAI {
       if (n <= 1) this.retry.delete(k);
       else this.retry.set(k, n - 1);
     }
-    const workers = v.units.filter(u => v.builder(u) && (v.idle(u) ||
-      (this.supply.assigned.has(u) && v.party.gathering.info(u.id).stage !== 'delivery')));
-    const score = (u: Unit) => {
-      const job = v.party.gathering.info(u.id);
-      return (v.idle(u) ? 0 : 25 + job.amount) + distance(u.position, v.env.hall!.entrance);
-    };
+    const workers = v.units.filter(u => v.builder(u) && v.idle(u) && !v.party.gathering.loaded(u.id));
+    const score = (u: Unit) => distance(u.position, v.env.hall!.entrance);
     workers.sort((a, b) => score(a) - score(b));
     const sites = v.buildings.filter(b => b.progress < 1);
     const unfinished = sites.find(b => !b.paused && !v.worker(b));
@@ -123,15 +119,19 @@ export class SettlementAI {
     const bridgeFirst = blocked && e.missing.includes('bridge') && this.sites.crossing;
     const canExpand = e.completed.has('house') && e.completed.has('field') && !e.urgent && !bridgeFirst;
     if (next && !improving && !upgrade?.paused && (upgrade || canExpand && v.available(next.cost)) &&
-        workers.some(u => !v.improve(u.id)))
+        workers.some(u => !v.improve(u.id))) {
+      if (!upgrade) add(e.cost, next.cost, -1);
       return 'Улучшаем центр · ' + next.title;
+    }
     const candidates = e.missing.filter(k => !this.retry.has(k) && (k !== 'bridge' || this.sites.crossing) &&
       priority(k, e, blocked) && v.available(plans[k].cost));
     candidates.sort((a, b) => priority(b, e, blocked) - priority(a, e, blocked));
     // После ручного улучшения центра мест уже больше пяти. Приоритет дома
     // тогда ниже, но зарезервированные материалы всё равно можно потратить на него.
     const houseFirst = e.missing.includes('house') && !this.retry.has('house') && !e.urgent && !blocked;
-    const kind = houseFirst ? candidates.find(k => k === 'house') : candidates[0];
+    const farmFirst = this.growth && e.missing.includes('farm') && !this.retry.has('farm') && !blocked;
+    const kind = houseFirst ? candidates.find(k => k === 'house') :
+      farmFirst ? candidates.find(k => k === 'farm') : candidates[0];
     if (!kind) return;
     if (bridgeFirst && kind !== 'bridge' && !e.urgent &&
         this.supply.blocked !== 'wood' && this.supply.blocked !== 'stone') return;
@@ -146,6 +146,7 @@ export class SettlementAI {
       score(b) - distance(b.position, site.entrance))[0];
     const error = v.build(site, builder.id);
     if (error) { this.retry.set(kind, 2); return error; }
+    add(e.cost, plans[kind].cost, -1);
     return 'Начинаем · ' + plans[kind].title;
   }
 
@@ -192,6 +193,7 @@ export class SettlementAI {
     else if (market && this.traded && e.fed && !e.urgent && e.need('stone') > 0 &&
         v.available(trades[stone].input) && !v.trade(market, stone))
       note = 'Покупаем камень на рынке';
+    v.dispatch(true);
     const arrival = this.invite(v, e);
     const construction = this.construct(v, e);
     this.supply.update(v, e, this.policy);

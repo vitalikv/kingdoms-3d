@@ -168,7 +168,9 @@ export class ActivityGuide {
         }
       }
     }
-    const stopped = v.units.filter(u => v.idle(u) && (v.stopped.has(u) || v.party.gathering.stoppedWork(u.id)));
+    // Завершение стройки при работающем автопилоте не требует приказа игрока.
+    const stopped = v.units.filter(u => v.idle(u) && (v.party.gathering.stoppedWork(u.id) ||
+      (!v.ai.enabled && v.stopped.has(u))));
     if (!this.hits.length && !stopped.length) {
       if (canvas.width !== 1) canvas.width = canvas.height = 1;
       return;

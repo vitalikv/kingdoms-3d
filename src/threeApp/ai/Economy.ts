@@ -59,8 +59,10 @@ export function economy(v: Village, policy: Policy, traded: boolean, growth?: Gr
     if (load.resource && v.party.gathering.busy(u.id)) cargo[load.resource] += load.amount;
   }
   const need = (k: ResourceKind) => (cost[k] ?? 0) - v.stock.get(k) - cargo[k];
+  // Прогноз рейса не даёт права потратить материалы до разгрузки.
+  const unassigned = (k: ResourceKind) => (cost[k] ?? 0) - v.stock.get(k) - v.party.gathering.incoming(k);
   const urgent = population > 5 && (v.hungry || (v.stock.get('food') < population && mealInterval - v.mealTime < 45));
-  return { missing, completed, reservedBoards, cost, projected, need, target, fed, urgent };
+  return { missing, completed, reservedBoards, cost, projected, need, unassigned, target, fed, urgent };
 }
 
 export type Economy = ReturnType<typeof economy>;

@@ -41,7 +41,7 @@ export function gatheringRate(resident: Pick<Resident, 'profession' | 'stats'>, 
   return .8 * (1 + .04 * (skill - 5)) * (specializes(resident.profession, kind) ? 1.5 : 1);
 }
 
-function specializes(profession: Resident['profession'], kind: ResourceKind): boolean {
+export function specializes(profession: Resident['profession'], kind: ResourceKind): boolean {
   return profession === (kind === 'food' ? 'farmer' : kind === 'wood' ? 'woodcutter' : 'miner');
 }
 
@@ -105,7 +105,7 @@ export class Gathering {
   public onDepleted?: (target: PropHit) => void;
   public stores?: () => { entrance: PointXZ; yaw: number }[];
   public autoTarget?: (unit: Unit, target: PropHit) => boolean;
-  public endTrip?: (unit: Unit, target: PropHit) => boolean;
+  public endTrip?: (unit: Unit) => boolean;
   public productivity?: (unit: Unit) => number;
   private readonly jobs = new Map<UnitId, Job>();
   private readonly cargo = new Map<UnitId, Cargo>();
@@ -147,7 +147,33 @@ export class Gathering {
   }
 
   public busy(id: UnitId): boolean { return this.jobs.has(id); }
+  public loaded(id: UnitId): boolean { return this.cargo.has(id); }
   public stoppedWork(id: UnitId): boolean { return this.stopped.has(id); }
+
+  public claimed(hit: PropHit) {
+    for (const job of this.jobs.values())
+      if (job.stage !== 'delivery' && sameProp(job.target, hit)) return true;
+    return false;
+  }
+
+  // Для планирования следующего рейса учитываем и груз, и то, что ещё
+  // поместится у идущих к источнику. Ручные приказы могут делить одну залежь.
+  public incoming(kind: ResourceKind) {
+    let amount = 0;
+    const pickups: { target: PropHit; space: number }[] = [];
+    for (const job of this.jobs.values()) {
+      const { id } = job.unit;
+      const load = this.cargo.get(id);
+      if (load?.kind === kind) amount += load.amount;
+      if (job.stage === 'delivery' || sourceResource[job.target.kind] !== kind) continue;
+      const space = cargoLimit(this.residents.get(id)!) - (load?.amount ?? 0);
+      const pickup = pickups.find(p => sameProp(p.target, job.target));
+      if (pickup) pickup.space += space;
+      else pickups.push({ target: job.target, space });
+    }
+    for (const { target, space } of pickups) amount += Math.min(remaining(target), space);
+    return amount;
+  }
 
   public info(id: UnitId): WorkInfo {
     const job = this.jobs.get(id), load = this.cargo.get(id);
@@ -224,7 +250,16 @@ export class Gathering {
   }
 
   public deliver(unit: Unit, target?: PropHit): boolean {
-    const best = this.storePath(unit, !!target);
+    return this.goToStore(unit, !!target, target);
+  }
+
+  /** Для автопилота берём ближайший пункт и завершаем рейс после сдачи груза. */
+  public unload(unit: Unit): boolean {
+    return this.loaded(unit.id) && this.goToStore(unit, true);
+  }
+
+  private goToStore(unit: Unit, includeWarehouses: boolean, target?: PropHit): boolean {
+    const best = this.storePath(unit, includeWarehouses);
     if (!best) return false;
     this.interrupt(unit);
     unit.path = best;
@@ -233,7 +268,7 @@ export class Gathering {
   }
 
   private resume(unit: Unit, target: PropHit): void {
-    if (this.endTrip?.(unit, target)) return;
+    if (this.endTrip?.(unit)) return;
     const route = this.route(unit);
     const options = remaining(target) ? [target] : nearby(this.env, target);
     for (const next of options) {

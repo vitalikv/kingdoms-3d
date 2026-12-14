@@ -16,13 +16,17 @@ const verbs: Record<ResourceKind, string> = {
   food: 'Собирает ягоды', wood: 'Рубит дерево', stone: 'Добывает камень',
   clay: 'Добывает глину', ironOre: 'Добывает руду', gold: 'Добывает золото',
 };
+const destinations: Record<ResourceKind, string> = {
+  food: 'за ягодами', wood: 'за древесиной', stone: 'за камнем',
+  clay: 'за глиной', ironOre: 'за рудой', gold: 'за золотом',
+};
 
 type Order = Extract<WorkerToMainMsg, { type: 'order' }>;
 
 function activity({ work, state }: Order, hint: string): string {
   if (!work || state === 'blocked' || state === 'empty') return hint;
   switch (work.stage) {
-    case 'approach': return 'Идёт к источнику';
+    case 'approach': return 'Идёт ' + destinations[work.resource!];
     case 'working': return verbs[work.resource!] + (work.specialist ? ' · +50%' : '');
     case 'delivery': return 'Несёт груз на разгрузку';
     case 'unreachable': return work.amount ? 'Нет пути к центру поселения' : 'Нет пути к источнику';

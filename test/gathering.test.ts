@@ -119,6 +119,25 @@ test('пятеро у одного дерева делят последние е
   party.dispose();
 });
 
+test('ожидаемый груз ограничен остатком общей залежи и учитывается только до разгрузки', () => {
+  const { party, target, units: [a, b], gathering, stock, until } = setup(['Miner', 'Farmer'], [['clay', 18]]);
+  try {
+    assert.ok(gathering.assign(a, target('clay')));
+    assert.equal(gathering.incoming('clay'), cargoLimit(startingResidents.Prokhor));
+    assert.equal(gathering.unload(a), false);
+    assert.equal(gathering.info(a.id).stage, 'approach');
+    assert.ok(gathering.claimed(target('clay')));
+    // Совместная добыча по прямому приказу игрока остаётся доступной.
+    assert.ok(gathering.assign(b, target('clay')));
+    assert.equal(gathering.incoming('clay'), 18);
+    until(() => {
+      assert.equal(stock.get('clay') + gathering.incoming('clay'), 18);
+      return stock.get('clay') === 18;
+    });
+    assert.equal(gathering.claimed(target('clay')), false);
+  } finally { party.dispose(); }
+});
+
 test('занятый вход не блокирует доставку, путь всё равно проходит по суше', () => {
   const at = (x: number, z: number) => z === -2 && x !== 0 && x !== 1 ? -1 : flat(x, z);
   const { party, env, units: [carrier, other, guard], target, gathering, stock, until } =

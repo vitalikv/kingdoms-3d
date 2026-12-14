@@ -463,7 +463,10 @@ class RenderWorker {
     if (assignment) {
       const plan = 'site' in assignment ? plans[assignment.site.kind] : village!.nextLevel!;
       if (assignment.progress < 1) task = (selected!.path.length ? 'Идёт на стройку' : 'Строит') + ' · ' + plan.title;
-      else if ('site' in assignment && !station(assignment.site)) task = 'Работает · ' + plan.title;
+      else if ('site' in assignment && !station(assignment.site))
+        task = (selected!.path.length ? 'Идёт на работу' : 'Работает') + ' · ' + plan.title;
+    } else if (selected && village?.ai.enabled && village.idle(selected) && !work?.stage && this.blockedTimer === undefined) {
+      task = work?.amount ? 'Ждёт разгрузки' : village.ai.idleTask(selected);
     }
     const lastWork = this.order?.work;
     const state: OrderState =

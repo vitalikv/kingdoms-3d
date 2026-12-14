@@ -82,7 +82,7 @@ export class Village {
       return bridge ? deckHeight(bridge.site, { x, z }, at) : at(x, z);
     };
     party.gathering.stores = () => this.buildings.filter(b => b.progress === 1 && b.site.kind === 'warehouse').map(b => b.site);
-    party.gathering.endTrip = (u, hit) => this.ai.endTrip(u, hit, this.jobs.has(u));
+    party.gathering.endTrip = u => this.ai.endTrip(u, this.jobs.has(u));
     party.gathering.autoTarget = (unit, hit) => {
       const b = this.jobs.get(unit);
       if (!b || !('site' in b) || !station(b.site)) return true;
@@ -280,27 +280,33 @@ export class Village {
     return this.buildings.some(f => f.site.kind === 'farm' && f.progress === 1 && distance(f.site, b.site) <= 30);
   }
 
-  private dispatch() {
+  public dispatch(fieldsOnly = false) {
     for (const b of this.buildings) {
       const { site } = b;
+      if (fieldsOnly && site.kind !== 'field') continue;
       if (!b.enabled || this.worker(b) || !this.ai.permits(b)) continue;
       const role = site.kind === 'field' ? 'farmer' : site.kind === 'lodge' ? 'woodcutter' :
         site.kind === 'quarry' ? 'miner' : undefined;
       if (site.kind === 'field' && !this.hasFarm(b)) continue;
       const recipe = recipeFor(site);
       if (recipe && !b.cycle && !this.available(recipe.input)) continue;
-      const u = this.units.find(u => this.idle(u) && this.builder(u) &&
-        (!role || this.party.residents.get(u.id)!.profession === role));
-      if (!u) continue;
-      if (station(site)) {
-        const targets = this.nearby(u, site, [site.kind === 'lodge' ? 'wood' : 'stone'], 40, this.ai.enabled ? 14 : 6);
-        if (this.ai.enabled) byYield(this, u, targets);
-        if (!targets.some(t => this.party.gathering.assign(u, t))) continue;
-        this.jobs.set(u, b);
-        this.stopped.delete(u);
-      } else if (recipe) {
-        const path = findPath(this.env, u.position, site.entrance);
-        if (path) this.start(b, u, path);
+      const { gathering, residents } = this.party;
+      const workers = this.units.filter(u => this.idle(u) && this.builder(u) &&
+        (!this.ai.enabled || !gathering.loaded(u.id)) && (!role || residents.get(u.id)!.profession === role));
+      if (this.ai.enabled) workers.sort((a, b) => distance(a.position, site.entrance) - distance(b.position, site.entrance));
+      for (const u of workers) {
+        if (station(site)) {
+          const targets = this.nearby(u, site, [site.kind === 'lodge' ? 'wood' : 'stone'], 40, this.ai.enabled ? 14 : 6);
+          if (this.ai.enabled) byYield(this, u, targets);
+          if (!targets.some(t => (!this.ai.enabled || !gathering.claimed(t)) && gathering.assign(u, t))) continue;
+          this.jobs.set(u, b);
+          this.stopped.delete(u);
+        } else if (recipe) {
+          const path = findPath(this.env, u.position, site.entrance);
+          if (!path) continue;
+          this.start(b, u, path);
+        }
+        break;
       }
     }
   }

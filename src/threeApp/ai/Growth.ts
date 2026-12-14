@@ -50,6 +50,7 @@ export class Growth {
   private readonly sources = new Map<Material, PropHit[]>();
   private scan = 0;
   private shortage = 0;
+  private readonly planned = new Set<'house' | 'field'>();
   private market?: Building;
 
   private available(k: Material) {
@@ -127,16 +128,23 @@ export class Growth {
     const vacant = jobs > population && !idle;
     this.shortage = vacant ? this.shortage + interval : 0;
     const hire = this.shortage >= this.policy.delay;
-    const extra = (kind: 'house' | 'field') => {
-      if (e.missing.includes(kind) || v.buildings.some(b => b.site.kind === kind && b.progress < 1)) return;
+    // В момент подтверждения нехватки рук все заняты. Сохраняем проект
+    // до освобождения строителя, пока жильё или поле действительно нужны.
+    const extra = (kind: 'house' | 'field', needed: boolean, confirmed: boolean) => {
+      if (!needed || e.missing.includes(kind) || v.buildings.some(b => b.site.kind === kind && b.progress < 1)) {
+        this.planned.delete(kind);
+        return;
+      }
+      if (confirmed) this.planned.add(kind);
+      if (!this.planned.has(kind)) return;
       e.missing.push(kind);
       add(e.cost, plans[kind].cost);
     };
-    if (hire && population >= capacity && (!v.center.upgrade || v.center.upgrade.paused) && production > population)
-      extra('house');
-    if ((hire || population > production) && population + 1 >= production && workingFields &&
-        workingFields === fields && !v.buildings.some(b => b.site.kind === 'field' && b.progress === 1 && !b.enabled))
-      extra('field');
+    extra('house', jobs > population && population >= capacity && (!v.center.upgrade || v.center.upgrade.paused) &&
+      production > population, hire);
+    extra('field', (jobs > population || population > production) && population + 1 >= production && workingFields > 0 &&
+      workingFields === fields && !v.buildings.some(b => b.site.kind === 'field' && b.progress === 1 && !b.enabled),
+      hire || population > production);
 
     e.target = Math.max(population, Math.min(jobs, supported, population + 1));
     e.cost.food = foodBudget(population, e.target, e.fed, policy);
