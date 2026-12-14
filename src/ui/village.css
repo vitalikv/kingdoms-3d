@@ -1,0 +1,91 @@
+#load-game,#load-status {flex:none;margin-top:8px;font-size:14px;color:#edcf98;text-shadow:0 1px 3px #111}
+#load-game {min-height:36px;border:1px solid #d5b47685;border-radius:4px;background:#10201ddb}
+#load-game:hover {border-color:#efcf94;color:var(--ivory)}
+@media (max-height:420px) {
+  #menu:has(#load-game:not([hidden])) {overflow-x:hidden;overflow-y:auto;scrollbar-width:thin}
+}
+#marks {z-index:0}
+#village-tools,#civic,#village-notice {position:absolute;z-index:2}
+#village-tools {top:calc(var(--edge) + var(--top-height) + 10px);left:var(--edge);max-width:calc(100% - var(--edge)*2)}
+.village-row {display:flex;align-items:center;gap:6px}
+#village-tools .tool {height:39px;font-size:14px;padding:0 12px}
+#build-list {color:#ffd990;border-color:#deb56a}
+#village-tools #save-game {padding:0;min-width:40px}
+#idle-unit {font-variant-numeric:tabular-nums}
+#objective {margin-top:5px;width:fit-content;font-size:13px;border-radius:3px;color:#fbeac7;background:#10201ddc;padding:6px 10px;text-shadow:0 1px 3px #000;pointer-events:none}
+#village .shortage {color:#ffb79b}
+.village-card,#village-notice {background:var(--jade);border:1px solid #cfb17a;border-radius:6px;padding:12px 15px;box-shadow:inset 0 0 0 3px #101b18,inset 0 0 0 4px #d9b46938,0 6px 18px #0006;font-size:14px}
+.village-card strong {font:600 19px/1.2 var(--serif);color:var(--gold)}
+.village-card button,.village-card select {min-height:38px;border:1px solid #cfae7169;border-radius:3px;background:#283831;color:var(--ivory);padding:4px 10px;font:inherit}
+.village-card button:not(:disabled):hover,.village-card button.active {color:#ffda90;border-color:#dbba7e;background-color:#3a4639}
+.village-card .village-x {margin-left:auto;background:none;border:0;color:var(--gold);padding:4px;min-width:34px;min-height:32px}
+#projects {display:flex;flex-direction:column;gap:8px;margin-top:7px;width:min(380px,100vw - var(--edge)*2);max-height:calc(100svh - var(--edge)*2 - var(--top-height) - 102px)}
+#village-tools:has(#projects:not([hidden])) #objective {display:none}
+#goods {font-size:13px;color:#f3d9aa}
+#project-items {overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;display:grid;grid-auto-rows:max-content;gap:5px}
+#project-items button {display:grid;grid-template-columns:1fr auto;gap:3px 6px;text-align:left;align-items:center;padding:9px 10px}
+#project-items strong {font-size:16px}
+#project-items span {grid-column:span 2;font-size:12px;color:#e4ddc9}
+#project-items small {font-size:11px;text-align:right;max-width:165px;color:#bce99c}
+#project-items .poor small {color:#efb198}
+#civic {left:50%;bottom:var(--edge);transform:translateX(-50%);width:min(440px,100% - var(--edge)*2);max-height:70svh;overflow:auto}
+#civic-detail {margin:2px 0 4px}
+#civic-cost {font-size:13px;color:#f3d9aa}
+#civic-actions {margin-top:9px}
+#civic-actions:has(#civic-submit[hidden]) {display:none}
+#civic select {min-width:0;flex:1}
+#civic-submit {margin-left:auto;background:linear-gradient(110deg,#d19f54,#f8da95 48%,#d1a059);border-color:#ffe3a2;color:#2b1d0f;font-weight:600}
+#civic-submit:hover:not(:disabled) {color:#342211;filter:brightness(1.13)}
+#construction-progress {accent-color:#f5c376;width:100%;height:8px}
+#trade-list {display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:13px}
+#village-notice {pointer-events:none;top:31%;left:50%;transform:translate(-50%,-50%);text-align:center;color:#ffdf91;min-width:min(310px,90vw);max-width:90vw}
+#hud:has(#civic:not([hidden])) #hint,#hud:has(#projects:not([hidden])) #hint {display:none}
+.playing:has(#village:not([hidden])) #established {pointer-events:none}
+@media (max-width:980px) {
+  #village-tools .tool {height:36px;padding:0 9px;font-size:13px;gap:6px}
+  #objective {font-size:12px}
+  #hud:has(#civic:not([hidden])) #map-buttons {display:grid;grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:760px) {
+  #hud:has(#civic:not([hidden])) #map-controls {bottom:calc(var(--edge) + 174px)}
+  #hud:has(#civic:not([hidden])) #compass,#hud:has(#civic:not([hidden]) #trade-list:not([hidden])) #map-buttons {display:none}
+  #hud:has(#civic:not([hidden])) #map-buttons button {height:37px;width:37px;min-width:37px}
+  #hud:has(#village:not([hidden])) #source {position:absolute;top:calc(var(--edge) + 132px);left:0;z-index:1}
+  #civic {font-size:13px;padding:10px 12px}
+  #projects {padding:10px;max-height:calc(100svh - var(--edge)*2 - 99px)}
+  #project-items small {max-width:127px}
+}
+@media (max-width:539px) {
+  #village-tools {top:calc(var(--edge) + 152px)}
+  .playing.building #webgl-stats {--stats-top:calc(var(--edge) + var(--top-height)*3 + 19px)}
+  .playing:has(#village:not([hidden])) #stats-button {display:flex;justify-content:center;width:var(--top-height);padding:0}
+  .playing:has(#village:not([hidden])) #stats-button svg {display:block}
+  .playing:has(#village:not([hidden])) #stats-button :is(b,span) {display:none}
+  #village-tools .tool {padding:0 8px;min-width:35px;font-size:12px}
+  #village-tools #save-game {min-width:35px}
+  #objective {font-size:11px}
+  #projects {max-height:calc(100svh - var(--edge)*2 - 199px)}
+  #hud:has(#village:not([hidden])) #source {top:calc(var(--edge) + 224px);width:calc(100% - 2*var(--edge))}
+  #hud:has(#village:not([hidden])) #source > svg {display:block}
+  #civic-actions {gap:5px}
+  #civic-actions button,#civic-actions select {padding:4px 6px}
+  #civic-title {font-size:17px}
+}
+@media (max-width:370px) {
+  #build-list svg {display:none}
+  #village-tools .tool {font-size:11px;padding:0 6px}
+}
+@media (max-height:540px) {
+  #hud:has(#civic:not([hidden])) #map-controls {display:none}
+  #projects {max-height:calc(100svh - 120px)}
+  #village-tools {top:calc(var(--edge) + 45px)}
+  #objective {font-size:11px;padding:4px}
+  #civic {max-height:50svh}
+  #village-tools:has(#projects:not([hidden])) {top:var(--edge)}
+  .playing:has(#projects:not([hidden])) #webgl-stats {display:none}
+  #village-tools:has(#projects:not([hidden])) > .village-row {display:none}
+  #projects {max-height:calc(100svh - var(--edge)*3);margin-top:0}
+}
+@media (max-height:540px) and (max-width:539px) {
+  #village-tools {top:calc(var(--edge) + 138px)}
+}

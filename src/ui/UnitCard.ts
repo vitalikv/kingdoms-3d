@@ -24,7 +24,7 @@ function activity({ work, state }: Order, hint: string): string {
   switch (work.stage) {
     case 'approach': return 'Идёт к источнику';
     case 'working': return verbs[work.resource!] + (work.specialist ? ' · +50%' : '');
-    case 'delivery': return 'Несёт груз в ратушу';
+    case 'delivery': return 'Несёт груз на разгрузку';
     case 'unreachable': return work.amount ? 'Нет пути к ратуше' : 'Нет пути к источнику';
     case 'finished': return 'Поблизости больше нет ресурсов этого вида';
     default: return work.amount && state === 'idle' ? 'Укажите ратушу для разгрузки' : hint;
@@ -35,7 +35,7 @@ export function showUnit(card: HTMLElement, message: Order, hint: string): void 
   const { unit, portrait, work } = message;
   card.hidden = !unit;
   if (!unit) return;
-  card.querySelector('#activity')!.textContent = activity(message, hint);
+  card.querySelector('#activity')!.textContent = message.task ?? activity(message, hint);
   const cargo = card.querySelector<HTMLElement>('#cargo')!;
   cargo.hidden = !work?.resource;
   if (work?.resource) {

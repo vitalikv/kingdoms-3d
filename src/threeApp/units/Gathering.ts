@@ -53,7 +53,7 @@ function remaining({ patch, kind, index }: PropHit): number {
   return patch.remaining[kind][index];
 }
 
-function approach(unit: Unit, target: PropHit, route: Route) {
+export function approach(unit: Unit, target: PropHit, route: Route) {
   const { patch, kind, index } = target;
   const { x, z } = center(target);
   // Длина замаха топора почти не зависит от высоты дерева.
@@ -91,10 +91,21 @@ function nearby(env: WorkMap, target: PropHit): PropHit[] {
   return options.sort((a, b) => a.distance - b.distance);
 }
 
+export interface WorkSave {
+  cargo?: Cargo;
+  stopped?: 'finished' | 'unreachable';
+  stage?: Job['stage'];
+  progress?: number;
+  target?: { patch: number; kind: PropHit['kind']; index: number };
+}
+
 /** Поручения и груз живут на карте независимо от выделения, рюкзака и модели. */
 export class Gathering {
   public readonly stock = new ResourceManager();
   public onDepleted?: (target: PropHit) => void;
+  public stores?: () => { entrance: PointXZ; yaw: number }[];
+  public autoTarget?: (unit: Unit, target: PropHit) => boolean;
+  public productivity?: (unit: Unit) => number;
   private readonly jobs = new Map<UnitId, Job>();
   private readonly cargo = new Map<UnitId, Cargo>();
   private readonly stopped = new Map<UnitId, 'unreachable' | 'finished'>();
@@ -109,6 +120,33 @@ export class Gathering {
     this.residents = residents;
     this.units = units;
   }
+
+  public save(id: UnitId): WorkSave {
+    const job = this.jobs.get(id), target = job?.target;
+    return {
+      cargo: this.cargo.get(id), stopped: this.stopped.get(id), stage: job?.stage,
+      progress: job?.stage === 'working' ? job.progress : undefined,
+      target: target && { ...target, patch: this.env.patches.indexOf(target.patch) },
+    };
+  }
+
+  public restore(unit: Unit, data: WorkSave): void {
+    const { cargo, stopped, target, stage, progress } = data;
+    if (cargo) this.cargo.set(unit.id, cargo);
+    if (stopped) this.stopped.set(unit.id, stopped);
+    const source = target && { ...target, patch: this.env.patches[target.patch] };
+    if (source && source.patch.remaining[source.kind][source.index] === undefined) throw new Error('Источник отсутствует');
+    if (stage === 'delivery' && cargo) this.jobs.set(unit.id, { unit, target: source, stage });
+    else if (stage && stage !== 'delivery' && source) {
+      const resident = this.residents.get(unit.id)!;
+      const resource = sourceResource[source.kind];
+      this.jobs.set(unit.id, { unit, target: source, stage, progress: progress ?? 0, rate: gatheringRate(resident, resource) });
+      if (stage === 'working') unit.setWork(resident, resource);
+    }
+  }
+
+  public busy(id: UnitId): boolean { return this.jobs.has(id); }
+  public stoppedWork(id: UnitId): boolean { return this.stopped.has(id); }
 
   public info(id: UnitId): WorkInfo {
     const job = this.jobs.get(id), load = this.cargo.get(id);
@@ -164,24 +202,35 @@ export class Gathering {
     const { hall } = this.env;
     if (!hall) return false;
     const route = this.route(unit);
-    // Несколько носильщиков могут разгружаться рядом друг с другом.
-    for (const row of [0, .85]) {
-      for (const side of [0, -.85, .85, -1.7, 1.7]) {
-        const path = route(hallPoint({ ...hall.entrance, yaw: hall.yaw }, side, row));
-        if (!path) continue;
-        this.interrupt(unit);
-        unit.path = path;
-        if (this.cargo.has(unit.id)) this.jobs.set(unit.id, { unit, stage: 'delivery', target });
-        return true;
+    // Сравниваем длины реальных маршрутов. Ручной приказ к ратуше всегда ведёт к её крыльцу.
+    let best: PointXZ[] | undefined, shortest = Infinity;
+    for (const store of [hall, ...(target ? this.stores?.() ?? [] : [])]) {
+      slots: for (const row of [0, .85]) {
+        for (const side of [0, -.85, .85, -1.7, 1.7]) {
+          const path = route(hallPoint({ ...store.entrance, yaw: store.yaw }, side, row));
+          if (!path) continue;
+          let distance = 0, previous: PointXZ = unit.position;
+          for (const p of path) {
+            distance += Math.hypot(p.x - previous.x, p.z - previous.z);
+            previous = p;
+          }
+          if (distance < shortest) { best = path; shortest = distance; }
+          break slots;
+        }
       }
     }
-    return false;
+    if (!best) return false;
+    this.interrupt(unit);
+    unit.path = best;
+    if (this.cargo.has(unit.id)) this.jobs.set(unit.id, { unit, stage: 'delivery', target });
+    return true;
   }
 
   private resume(unit: Unit, target: PropHit): void {
     const route = this.route(unit);
     const options = remaining(target) ? [target] : nearby(this.env, target);
     for (const next of options) {
+      if (this.autoTarget && !this.autoTarget(unit, next)) continue;
       const path = approach(unit, next, route);
       if (path) return this.begin(unit, next, path);
     }
@@ -220,7 +269,7 @@ export class Gathering {
       return;
     }
 
-    job.progress += job.rate * dt;
+    job.progress += job.rate * dt * (this.productivity?.(unit) ?? 1);
     if (job.progress >= 1) {
       const load = this.cargo.get(id) ?? { kind, amount: 0 };
       const count = Math.min(Math.floor(job.progress), remaining(target), cargoLimit(resident) - load.amount);

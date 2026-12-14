@@ -1,4 +1,9 @@
 import { MathUtils } from 'three';
+import { kinds, plans, mealInterval } from '@/core/Buildings';
+import { professions } from '@/core/Residents';
+import { recipeFor, station } from '../units/Village';
+import { saveGame } from '../units/SaveGame';
+import type { VillageAction, VillageReport } from './WorkerTypes';
 import type { InventoryResult, StyleResult } from '@/core/Residents';
 import { InputManager } from '../interaction/InputManager';
 import { CameraManager } from '../scene/CameraManager';
@@ -51,6 +56,10 @@ class RenderWorker {
   private patrols?: Patrols;
   private trial?: Trial;
   private run = 0;
+  private settings?: Generation['settings'];
+  private draft = 0;
+  private lastReport = '';
+  private reportAt = 0;
 
   public handle(msg: MainToWorkerMsg): void {
     switch (msg.type) {
@@ -94,9 +103,16 @@ class RenderWorker {
       default:
         if (!this.view.playing || !this.world || this.pending) return;
         switch (msg.type) {
+          case 'village':
+            if (msg.mapId !== this.mapId || !this.world.village || !this.world.env.hall) return;
+            this.advanceGame();
+            this.villageCommand(this.world, msg);
+            this.updateOrder(false);
+            this.startGame();
+            break;
           case 'placement': {
             const { placement } = this.world;
-            if (!placement || this.mapId !== msg.mapId) return;
+            if (!placement || this.world.site || this.mapId !== msg.mapId) return;
             if (msg.action === 'turn') placement.turn();
             else {
               placement.reset();
@@ -172,7 +188,13 @@ class RenderWorker {
             break;
           case 'keydown':
             if (msg.code === 'Escape') {
-              if (!this.world.party.selected && !this.world.source && !this.world.hallSelected) return send({ type: 'menu' });
+              if (this.world.site) {
+                this.world.cancel();
+                this.clearInput();
+                break;
+              }
+              if (!this.world.party.selected && !this.world.source && !this.world.hallSelected && !this.world.selectedBuilding)
+                return send({ type: 'menu' });
               this.world.deselect();
               this.updateOrder(false);
             } else if (msg.code === 'Home') this.view.reset();
@@ -206,6 +228,116 @@ class RenderWorker {
         }
     }
     this.requestFrame(true);
+  }
+
+  private villageCommand(world: Landscape, cmd: VillageAction) {
+    const village = world.village!;
+    const { party } = world;
+    const notice = (text: string) => send({ type: 'notice', mapId: this.mapId, text });
+    const building = 'building' in cmd ? village.buildings.find(b => b.id === cmd.building) : undefined;
+    if ('building' in cmd && !building) return;
+    if (world.site && !['build', 'cancel', 'turn'].includes(cmd.action)) return;
+    let error: string | undefined;
+    switch (cmd.action) {
+      case 'begin':
+        if (!kinds.includes(cmd.kind)) return;
+        this.clearInput();
+        this.draft++;
+        world.begin(cmd.kind, this.view.focus);
+        this.view.reset();
+        break;
+      case 'turn':
+        world.site?.turn();
+        break;
+      case 'cancel':
+        world.cancel();
+        this.clearInput();
+        break;
+      case 'build': {
+        if (!world.site || this.draft !== cmd.draft) return;
+        this.view.update();
+        const site = this.view.siteVisible && world.site.confirm(cmd.revision);
+        if (!site) return notice('Участок изменился. Проверьте место ещё раз');
+        error = village.build(site, cmd.builder);
+        if (!error) {
+          this.clearInput();
+          world.cancel();
+          this.appearanceChanged = true;
+          notice('Начато строительство · ' + plans[site.kind].title);
+        }
+        break;
+      }
+      case 'idle': {
+        const unit = village.nextIdle();
+        if (!unit) return notice('Все жители заняты');
+        world.deselect();
+        party.select(unit);
+        this.view.focus.copy(unit.position);
+        this.view.distance = Math.min(this.view.distance, 19);
+        break;
+      }
+      case 'invite':
+        if (!world.hallSelected || cmd.population !== village.units.length) return;
+        error = village.invite(cmd.role);
+        if (!error) {
+          notice('В поселении новый житель');
+          this.appearanceChanged = true;
+        }
+        break;
+      case 'save':
+        send({ type: 'saved', mapId: this.mapId, data: saveGame(village, this.settings!) });
+        break;
+      case 'pause':
+        village.pause(building!);
+        break;
+      case 'enable':
+        if (building!.progress === 1 && (recipeFor(building!.site) || station(building!.site)))
+          building!.enabled = true;
+        break;
+      case 'locate':
+        world.selectBuilding(building!.id);
+        this.view.focus.set(building!.site.x, building!.site.y, building!.site.z);
+        this.view.distance = 22;
+        break;
+      case 'resume': {
+        const unit = village.units.find(u => u.id === cmd.builder);
+        if (unit) error = village.resume(building!, unit);
+        break;
+      }
+      case 'trade':
+        error = village.trade(building!, cmd.deal);
+        if (!error) notice('Обмен завершён');
+        break;
+    }
+    if (error) notice(error);
+  }
+
+  private reportVillage(now: number, force = false) {
+    const world = this.world, v = world?.village;
+    if (!world?.env.hall || !v || !this.view.playing || (!force && now < this.reportAt)) return;
+    this.reportAt = now + 200;
+    const site = world.site;
+    const builders = v.units.filter(u => v.builder(u)).map(u => {
+      const r = v.party.residents.get(u.id)!;
+      return { id: u.id, label: r.givenName + ' · ' + professions[r.profession], free: v.idle(u) };
+    });
+    const data: VillageReport = {
+      population: v.units.length, capacity: v.capacity, idle: v.units.filter(u => v.idle(u)).length,
+      builders, products: v.products, hungry: v.hungry, mealIn: Math.ceil(mealInterval - v.mealTime),
+      draft: site && { id: this.draft, revision: site.revision, kind: site.current.site.kind,
+        issue: this.view.siteVisible ? site.current.issue : 'offscreen' },
+      selected: world.hallSelected ? 0 : world.selectedBuilding,
+      buildings: v.buildings.map(b => {
+        const worker = v.worker(b);
+        return { id: b.id, kind: b.site.kind, percent: Math.floor(100 * b.progress), enabled: b.enabled,
+          worker: worker && v.party.residents.get(worker.id)!.givenName, farm: b.site.kind !== 'field' || v.hasFarm(b),
+          cycle: Math.floor(b.cycle) };
+      }),
+    };
+    const next = JSON.stringify(data);
+    if (this.lastReport === next) return;
+    this.lastReport = next;
+    send({ type: 'village', mapId: this.mapId, data });
   }
 
   private updateCursor(): void {
@@ -247,9 +379,14 @@ class RenderWorker {
         if (this.terrain !== task) return;
         const extra = options ? settlement(data, options, settings.seed) : undefined;
         this.patrols = undefined;
-        this.world = this.renderer.setMap(data, settings.type, extra, levels, options?.detail);
+        this.world = this.renderer.setMap(data, settings.type, extra, levels, options?.detail, request.saved);
+        this.settings = settings;
+        this.lastReport = '';
       } catch (error) {
-        if (this.terrain === task) reportError(error);
+        if (this.terrain === task) {
+          if (request.saved) send({ type: 'loadFailed', mapId: request.id });
+          else reportError(error);
+        }
         return;
       }
       this.terrain = undefined;
@@ -274,7 +411,11 @@ class RenderWorker {
         if (this.pending || this.mapId !== request.id) return;
         const readyMs = performance.now() - started;
         if (this.monitor) this.monitor.setup.readyMs = readyMs;
-        send({ type: 'ready', id: request.id, population, placing, capacity: placing ? 0 : population, readyMs });
+        send({ type: 'ready', id: request.id, population, placing,
+          capacity: placing ? 0 : this.world?.village?.capacity ?? population, readyMs });
+        if (request.saved) for (const [kind, amount] of Object.entries(request.saved.stock)) {
+          send({ type: 'stock', mapId: request.id, kind: kind as keyof typeof request.saved.stock, amount });
+        }
         this.requestFrame();
       });
     };
@@ -291,19 +432,23 @@ class RenderWorker {
     const source = this.world?.source ?? null;
     const hallPlaces = this.world?.hallSelected ? townHallPlaces : undefined;
     const work = selected ? party.gathering.info(selected.id) : undefined;
+    const assignment = selected && this.world?.village?.jobs.get(selected);
+    const task = assignment && assignment.progress < 1 ? (selected!.path.length ? 'Идёт на стройку' : 'Строит') +
+      ' · ' + plans[assignment.site.kind].title : assignment && !station(assignment.site) ?
+      'Работает · ' + plans[assignment.site.kind].title : undefined;
     const lastWork = this.order?.work;
     const state: OrderState =
       this.blockedTimer !== undefined && party ? party.rejection : selected?.path.length ? 'walking' : 'idle';
     const previous = this.order?.source;
     const changed = this.order?.mapId !== this.mapId || this.order?.unit?.id !== selected?.id;
     if (
-      !changed && !result && this.order?.state === state && this.order.hallPlaces === hallPlaces &&
+      !changed && !result && this.order?.state === state && this.order.task === task && this.order.hallPlaces === hallPlaces &&
       work?.stage === lastWork?.stage && work?.resource === lastWork?.resource && work?.amount === lastWork?.amount &&
       previous?.kind === source?.kind && previous?.remaining === source?.remaining &&
       previous?.capacity === source?.capacity
     ) return;
     const unit = selected ? party.residents.info(selected.id) : null;
-    this.order = { type: 'order', mapId: this.mapId, unit, state, work, source, hallPlaces };
+    this.order = { type: 'order', mapId: this.mapId, unit, state, work, source, hallPlaces, task };
     // Маршрут меняет только подсказку. Рюкзак нужен при выборе и в ответ на команду.
     if (selected && (changed || result)) {
       const key = selected.outfit.portraitKey;
@@ -314,7 +459,7 @@ class RenderWorker {
   }
 
   private reportPlacement(): void {
-    const placement = this.world?.placement;
+    const placement = this.world?.hallPlacement;
     if (!placement || !this.view.playing) return;
     const issue = this.view.siteVisible ? placement.current.issue : 'offscreen';
     const { revision, suggested } = placement, last = this.lastPlacement;
@@ -349,7 +494,13 @@ class RenderWorker {
 
   private advanceGame(): boolean {
     if (!this.clock.running) return false;
-    const changed = this.clock.advance(performance.now(), dt => this.world!.party.update(dt));
+    const v = this.world!.village;
+    let changed = false;
+    this.clock.advance(performance.now(), dt => {
+      const active = v ? v.update(dt) : this.world!.party.update(dt);
+      changed ||= active;
+      return active || !!v?.ticking;
+    });
     if (!this.clock.running) this.pauseGame();
     return changed;
   }
@@ -380,6 +531,8 @@ class RenderWorker {
     if (walking) this.updateOrder();
     const animateWater = !this.reducedMotion && distance <= 720;
     const running = continuous || moving || walking || animateWater;
+    if (walking && !this.dirty && this.world.site && now >= this.reportAt && this.world.site.checkOccupants())
+      this.dirty = true;
     if (running || this.dirty || this.appearanceChanged) {
       monitor?.beginRender();
       this.renderer.render(this.time, this.dirty || moving, walking || this.appearanceChanged);
@@ -387,13 +540,15 @@ class RenderWorker {
         this.reportPlacement();
         if (this.dirty || moving) this.updateCursor();
       }
+      this.reportVillage(now, this.dirty);
       const data = monitor?.finish(this.world.party, movementMs, this.world.distant);
       if (data) send({ type: 'measurement', mapId: this.mapId, run: this.run, data });
       const sample = this.statistics.sample(now, this.renderer.frameCounts);
       if (sample) send({ type: 'statistics', mapId: this.mapId, data: sample });
       this.appearanceChanged = false;
       this.dirty = false;
-    }
+    } else if (this.world.village) this.reportVillage(now);
+    if (!this.clock.running && !running && this.world.village) this.reportVillage(now, true);
     if (running || this.clock.running) this.requestFrame();
     else this.statistics.scheduleIdle(this.renderer.frameCounts, this.onIdle);
   };

@@ -8,6 +8,7 @@ import lod1 from '@/assets/wardrobe-lod1.glb?url';
 import lod2 from '@/assets/wardrobe-lod2.glb?url';
 import scenery from '@/assets/scenery.glb?url';
 import hall from '@/assets/town-hall.glb?url';
+import village from '@/assets/village.glb?url';
 import RenderWorker from './RenderWorker.ts?worker';
 import type { MainToWorkerMsg, WorkerToMainMsg, PointerMessage, Viewport } from './WorkerTypes';
 
@@ -41,7 +42,7 @@ export class WorkerManager extends ContextSingleton {
       canvas: view,
       mini: minimap,
       guide: guide.transferControlToOffscreen(),
-      assets: { grass, scree, cliff, rock, models, scenery, hall, lod: [lod1, lod2] },
+      assets: { grass, scree, cliff, rock, models, scenery, hall, village, lod: [lod1, lod2] },
       viewport: this.viewport(),
       reducedMotion: motion.matches,
     });
@@ -132,6 +133,7 @@ export class WorkerManager extends ContextSingleton {
     const movement = /^(Arrow(Left|Right|Up|Down)|Key[WASDQE])$/;
     window.addEventListener('keydown', (event) => {
       if (!this.playing || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.target instanceof HTMLSelectElement && event.code !== 'Escape') return;
       const { code, repeat } = event;
       if (movement.test(code)) {
         event.preventDefault();

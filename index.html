@@ -63,17 +63,19 @@
         </div>
       </div>
       <button id="play" disabled>Исследовать карту</button>
+      <button id="load-game" hidden>Загрузить поселение</button>
+      <div id="load-status" hidden role="status"></div>
     </section>
     <button class="tool" id="overview"><svg><use href="#map"/></svg><span>Вся карта</span></button>
     <button class="tool" id="full" aria-label="На весь экран" title="На весь экран"><svg><use href="#expand"/></svg></button>
     <section id="hud" hidden aria-label="Управление картой">
       <button class="tool" id="back" title="Вернуться в меню · Esc" aria-label="Меню"><svg><use href="#lines"/></svg><span>Меню</span></button>
+      <canvas id="marks" aria-hidden="true"></canvas>
       <section id="settlement" aria-label="Поселение">
         <div id="resources" role="group" aria-label="Запасы ресурсов"></div>
         <div id="population"></div>
       </section>
       <section hidden id="placing" aria-label="Основание поселения">
-        <canvas id="marks" aria-hidden="true"></canvas>
         <header class="ribbon">
           <div class="crest" aria-hidden="true"><svg class="crown" viewBox="0 0 68 41"><use href="#royal-crown"/></svg></div>
           <h2>Выберите место для ратуши</h2>
@@ -94,6 +96,46 @@
         <button id="safe" hidden class="tool" title="К предложенной поляне"><svg><use href="#grove"/></svg>На поляну</button>
       </section>
       <div id="established" hidden role="status"><svg><use href="#flag"/></svg>Поселение основано</div>
+      <section id="village" aria-label="Управление поселением" hidden>
+        <div id="village-tools">
+          <div class="village-row">
+            <button type="button" class="tool" id="build-list" aria-expanded="false" aria-controls="projects">
+              <svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8M5 10v11h14V10M10 21v-7h4v7"/></svg>Строить
+            </button>
+            <button type="button" class="tool" id="idle-unit" title="Выбрать следующего свободного жителя"></button>
+            <button type="button" class="tool" id="save-game" title="Сохранить поселение в браузере" aria-label="Сохранить поселение">
+              <svg viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H3V3zM7 3v6h9V3M7 21v-8h10v8M13 5v2"/></svg>
+            </button>
+          </div>
+          <div id="objective"></div>
+          <section id="projects" class="village-card" hidden>
+            <div class="village-row">
+              <button id="blueprints">Строительство</button>
+              <button id="registry">Здания</button>
+              <button class="village-x" id="close-projects" aria-label="Закрыть строительство"><svg><use href="#close"/></svg></button>
+            </div>
+            <div id="goods"></div>
+            <div id="project-items"></div>
+          </section>
+        </div>
+        <section id="civic" class="village-card" hidden aria-label="Здание">
+          <div class="village-row">
+            <strong id="civic-title"></strong>
+            <button class="village-x" id="close-civic" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
+          </div>
+          <div id="civic-detail"></div>
+          <progress id="construction-progress" hidden max="100" aria-label="Строительство"></progress>
+          <div id="civic-cost"></div>
+          <div id="trade-list" hidden></div>
+          <div class="village-row" id="civic-actions">
+            <select id="builder" aria-label="Строитель" hidden></select>
+            <select id="recruit" aria-label="Профессия нового жителя" hidden></select>
+            <button id="turn-site" title="Повернуть на 90° · R" aria-label="Повернуть на 90°" hidden><svg><use href="#clockwise"/></svg></button>
+            <button id="civic-submit" hidden></button>
+          </div>
+        </section>
+        <div id="village-notice" hidden role="status"></div>
+      </section>
       <div id="map-controls">
         <div id="compass">
           <canvas id="mini" width="380" height="380" aria-label="Мини-карта. Нажмите для перемещения камеры"></canvas>

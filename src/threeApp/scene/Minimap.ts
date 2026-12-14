@@ -119,6 +119,13 @@ export class Minimap {
       return;
     }
 
+    for (const b of world.village?.buildings ?? []) {
+      const x = (.5 + b.site.x / size) * side, z = (.5 + b.site.z / size) * side;
+      ctx.fillStyle = '#271f14';
+      ctx.fillRect(x - 5, z - 5, 10, 10);
+      ctx.fillStyle = b.id === world.selectedBuilding ? '#ffeb5f' : b.progress === 1 ? '#f0b37c' : '#abcace';
+      ctx.fillRect(x - 3, z - 3, 6, 6);
+    }
     // У входа значок поднимается над отметками отряда.
     ctx.save();
     ctx.translate((0.5 + hall.x / size) * side, (0.5 + hall.z / size) * side);

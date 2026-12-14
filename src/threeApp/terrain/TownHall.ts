@@ -1,3 +1,4 @@
+import { hallPlan } from '../../core/Buildings.ts';
 import type { HeightGrid, HeightSampler, PointXZ } from './TerrainTypes.ts';
 import { mix, smooth } from './Terrain.ts';
 
@@ -7,10 +8,10 @@ export interface TownHallSite extends PointXZ {
   entrance: PointXZ;
 }
 
-export const townHallPlaces = 5;
+export const townHallPlaces = hallPlan.places;
 
 // Размеры в метрах. В GLB фасад обращён к +Z, крыльцо выступает на 1,1 м.
-const halfWidth = 4, halfDepth = 3;
+const halfWidth = hallPlan.width / 2, halfDepth = hallPlan.depth / 2;
 
 export function hallSite(start: PointXZ, yaw: number, at: HeightSampler): TownHallSite {
   const x = start.x + 2.3 * Math.cos(yaw) - 8.5 * Math.sin(yaw);

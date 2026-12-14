@@ -1,15 +1,21 @@
-import { Vector3, type PerspectiveCamera } from 'three';
+import { Raycaster, Vector3, type PerspectiveCamera } from 'three';
+import type { Landscape } from './Landscape';
 import { getContext2D } from './Canvas2D';
 import type { HeightSampler, PointXZ } from '../terrain/TerrainTypes';
 import type { PlacementCheck } from '../terrain/Placement';
 import { hallPoint } from '../terrain/TownHall';
+import { plans } from '../../core/Buildings';
+import type { SiteCheck } from '../terrain/Construction';
+import type { PropHit } from '../interaction/PropPicking';
+import { sourceResource } from '../terrain/Resources';
+import type { Unit } from '../units/Unit';
 import type { Viewport } from '../worker/WorkerTypes';
 
 type Point = [number, number];
 
 /** Привязывает контур, вход и места жителей к тому же кадру, что и модель. */
 export function drawPlacement(
-  canvas: OffscreenCanvas, viewport: Viewport, camera: PerspectiveCamera, at: HeightSampler, check: PlacementCheck
+  canvas: OffscreenCanvas, viewport: Viewport, camera: PerspectiveCamera, at: HeightSampler, check: PlacementCheck | SiteCheck
 ): void {
   const { width, height, pixelRatio } = viewport;
   const scale = Math.min(2, Math.max(1.5, pixelRatio));
@@ -21,7 +27,7 @@ export function drawPlacement(
   const ctx = getContext2D(canvas);
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  const { site, start, blocked, issue } = check;
+  const { site, issue } = check;
   const v = new Vector3();
   const project = ({ x, z }: PointXZ): Point => {
     v.set(x, Math.max(0, at(x, z)) + .12, z).project(camera);
@@ -43,6 +49,25 @@ export function drawPlacement(
     ctx.fill();
   };
   const edge = issue ? '#ff8b76' : '#b0fc94';
+  if (!('start' in check)) {
+    const { kind, depth, entrance } = check.site;
+    const w = plans[kind].width / 2 + .34, d = depth / 2 + .34;
+    const points = [local(-w, -d), local(w, -d), local(w, d), local(-w, d)];
+    line(points, 5, '#141d1999', true);
+    line(points, 2.5, edge, true);
+    fill(issue ? '#fa47252a' : '#9dff791a');
+    const [x, y] = project(entrance);
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    fill('#ffda83');
+    ctx.strokeStyle = '#533618';
+    ctx.stroke();
+    if (kind !== 'bridge' && kind !== 'road') {
+      line([local(-.7, d + .9), local(0, d + .25), local(.7, d + .9)], 3, '#ffe08d');
+    }
+    return;
+  }
+  const { start, blocked } = check;
   const base = [
     local(-4.5, -3.6), local(4.5, -3.6), local(4.5, 3.55), local(1.68, 3.55),
     local(1.68, 4.52), local(-1.68, 4.52), local(-1.68, 3.55), local(-4.5, 3.55)
@@ -113,5 +138,80 @@ export function drawPlacement(
       fill('#ffde8a');
     }
     ctx.restore();
+  }
+}
+
+export class ActivityGuide {
+  private unit?: Unit;
+  private hits: PropHit[] = [];
+  private until = 0;
+  private count = 0;
+  private readonly ray = new Raycaster();
+  private readonly direction = new Vector3();
+
+  public draw(canvas: OffscreenCanvas, viewport: Viewport, camera: PerspectiveCamera, world: Landscape) {
+    const v = world.village!;
+    const { width, height } = viewport;
+    const selected = v.party.selected;
+    const now = performance.now();
+    if ((selected ?? undefined) !== this.unit || now >= this.until || this.count !== v.buildings.length) {
+      this.unit = selected ?? undefined;
+      this.count = v.buildings.length;
+      this.hits = [];
+      this.until = now + 2500;
+      if (selected) {
+        const role = v.party.residents.get(selected.id)!.profession;
+        const resources = role === 'miner' ? ['stone', 'clay', 'ironOre', 'gold'] as const :
+          role === 'woodcutter' ? ['wood'] as const : role === 'farmer' ? ['food'] as const : [];
+        for (const kind of resources) {
+          this.hits.push(...v.nearby(selected, selected.position, [kind], 55, role === 'miner' ? 3 : 7));
+        }
+      }
+    }
+    const stopped = v.units.filter(u => v.idle(u) && (v.stopped.has(u) || v.party.gathering.stoppedWork(u.id)));
+    if (!this.hits.length && !stopped.length) {
+      if (canvas.width !== 1) canvas.width = canvas.height = 1;
+      return;
+    }
+    const w = Math.round(width * 1.5), h = Math.round(height * 1.5);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const ctx = getContext2D(canvas);
+    ctx.setTransform(1.5, 0, 0, 1.5, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const point = new Vector3();
+    const marker = (x: number, y: number, z: number, idle: boolean) => {
+      point.set(x, y, z).project(camera);
+      if (Math.abs(point.z) >= 1 || Math.abs(point.x) > 1 || Math.abs(point.y) > 1) return;
+      if (!idle) {
+        this.direction.set(x, y, z).sub(camera.position);
+        this.ray.far = this.direction.length();
+        this.ray.set(camera.position, this.direction.normalize());
+        if (world.behindBuilding(this.ray)) return;
+      }
+      const u = (point.x + 1) * width / 2, t = (1 - point.y) * height / 2;
+      ctx.beginPath();
+      ctx.ellipse(u, t, idle ? 9 : 11, idle ? 9 : 5, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = '#172c24';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      if (idle) {
+        ctx.fillStyle = '#ffdb88';
+        ctx.fill();
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillStyle = '#342010';
+        ctx.textAlign = 'center';
+        ctx.fillText('!', u, t + 5);
+      } else {
+        ctx.strokeStyle = '#b7f4a1';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+    };
+    for (const { patch, kind, index } of this.hits) {
+      if (!patch.remaining[kind][index]) continue;
+      const data = patch[kind], i = index * 6;
+      marker(data[i], data[i + 1] + (sourceResource[kind] === 'wood' ? .55 : .18), data[i + 2], false);
+    }
+    for (const u of stopped) marker(u.position.x, u.position.y + 2.3, u.position.z, true);
   }
 }

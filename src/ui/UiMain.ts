@@ -11,6 +11,10 @@ import { readSettlement } from '@/core/Benchmark';
 import { BenchmarkPanel } from './BenchmarkPanel';
 import { WebGLStats } from './WebGLStats';
 import { PlacementPanel } from './PlacementPanel';
+import { VillagePanel } from './VillagePanel';
+import { readSave, type SaveGame } from '@/threeApp/units/SaveGame';
+
+const saveKey = 'kingdoms-3d.v1';
 
 const sizes = ['Малая', 'Средняя', 'Большая'];
 
@@ -45,6 +49,7 @@ export class UiMain extends ContextSingleton {
   private benchmark?: BenchmarkPanel;
   private readonly statistics = new WebGLStats();
   private readonly placement = new PlacementPanel(msg => this.worker.send(msg));
+  private readonly village = new VillagePanel(msg => this.worker.send(msg));
 
   public init(): void {
     try {
@@ -60,6 +65,7 @@ export class UiMain extends ContextSingleton {
       this.showPopulation = bindResourceBar(element('#settlement'));
       const options = readSettlement(location.search);
       if (options) this.benchmark = new BenchmarkPanel(options, msg => this.worker.send(msg), () => this.generate());
+      if (!options) this.bindSave();
       this.generate();
     } catch (error) {
       this.showError(error);
@@ -71,6 +77,7 @@ export class UiMain extends ContextSingleton {
       case 'ready':
         if (msg.id !== this.requestId) return;
         ResourceManager.inst().reset();
+        this.village.reset(msg.id);
         this.placement.setMap(msg.id, msg.placing);
         this.showPopulation(msg.population, msg.capacity);
         this.statistics.ready(msg.readyMs);
@@ -87,7 +94,34 @@ export class UiMain extends ContextSingleton {
         this.placement.founded();
         break;
       case 'stock':
-        if (msg.mapId === this.requestId) ResourceManager.inst().set(msg.kind, msg.amount);
+        if (msg.mapId === this.requestId) {
+          ResourceManager.inst().set(msg.kind, msg.amount);
+          this.village.refresh();
+        }
+        break;
+      case 'village':
+        if (msg.mapId !== this.requestId) return;
+        this.showPopulation(msg.data.population, msg.data.capacity);
+        this.village.update(msg.data);
+        break;
+      case 'notice':
+        if (msg.mapId === this.requestId) this.village.notice(msg.text);
+        break;
+      case 'saved':
+        if (msg.mapId !== this.requestId) return;
+        try {
+          localStorage.setItem(saveKey, JSON.stringify(msg.data));
+          this.bindSave();
+          this.village.notice('Поселение сохранено в браузере');
+        } catch {
+          this.village.notice('Не удалось записать сохранение в браузер');
+        }
+        break;
+      case 'loadFailed':
+        if (msg.mapId === this.requestId) {
+          this.loadError();
+          this.generate();
+        }
         break;
       case 'statistics':
         if (msg.mapId === this.requestId) this.statistics.update(msg.data);
@@ -109,7 +143,7 @@ export class UiMain extends ContextSingleton {
       case 'order':
         if (msg.mapId !== this.requestId) return;
         this.stage.classList.toggle('selected', !!msg.unit);
-        showSource(element('#source'), msg.source, msg.hallPlaces);
+        showSource(element('#source'), msg.source, this.benchmark ? msg.hallPlaces : undefined);
         if (msg.unit && msg.inventory && !msg.result) {
           this.stage.classList.toggle('unit-on-left', this.pointerOnLeft);
         }
@@ -132,15 +166,39 @@ export class UiMain extends ContextSingleton {
       : 'Не удалось создать карту. Проверьте поддержку WebGL 2 и OffscreenCanvas и обновите страницу.';
   }
 
-  private generate(): void {
+  private loadError() {
+    const status = element('#load-status');
+    status.hidden = false;
+    status.textContent = 'Не удалось прочитать сохранение. Можно начать новую игру.';
+  }
+
+  private bindSave() {
+    const button = element<HTMLButtonElement>('#load-game');
+    try {
+      const raw = localStorage.getItem(saveKey);
+      if (!raw) return;
+      const data = readSave(raw);
+      element('#load-status').hidden = true;
+      button.hidden = false;
+      button.textContent = 'Загрузить · ' + TYPES[data.settings.type] + ' · жителей ' + data.residents.length;
+      button.onclick = () => {
+        Object.assign(this.settings, data.settings);
+        this.seed.value = String(this.settings.seed);
+        element('#load-status').hidden = true;
+        this.generate(data);
+      };
+    } catch { this.loadError(); }
+  }
+
+  private generate(saved?: SaveGame): void {
     const { type, size } = this.settings;
     element('#type').textContent = TYPES[type];
     element('#size').textContent = sizes[SIZES.indexOf(size)] + ' · ' + size + ' × ' + size;
     element('#map-name').textContent = TYPES[type];
-    this.openWhenReady = !!this.benchmark && (this.requestId === 0 || this.menu.hidden);
+    this.openWhenReady = !!saved || !!this.benchmark && (this.requestId === 0 || this.menu.hidden);
     this.busy.classList.toggle('updating', !this.play.disabled);
     this.busy.hidden = false;
-    this.worker.send({ type: 'generate', id: ++this.requestId, settings: this.settings, settlement: this.benchmark?.settlement });
+    this.worker.send({ type: 'generate', id: ++this.requestId, settings: this.settings, settlement: this.benchmark?.settlement, saved });
   }
 
   private applySeed(): void {

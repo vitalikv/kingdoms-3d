@@ -6,11 +6,13 @@ const fullTurn = 2 * Math.PI;
 /** Общие действия с макетом. Проверка основания и входа зависит от типа здания. */
 export abstract class BuildingPlacement<T extends { site: Pose; issue?: string }> {
   private readonly origin: Pose;
+  private anchor: PointXZ;
   public current: T;
   public revision = 0;
 
-  protected constructor(initial: T) {
-    this.origin = initial.site;
+  protected constructor(initial: T, pivot: PointXZ = initial.site) {
+    this.origin = { x: pivot.x, z: pivot.z, yaw: initial.site.yaw };
+    this.anchor = this.origin;
     this.current = initial;
   }
 
@@ -25,6 +27,7 @@ export abstract class BuildingPlacement<T extends { site: Pose; issue?: string }
     if (!Number.isFinite(point.x) || !Number.isFinite(point.z) || !Number.isFinite(yaw)) return;
     const next = this.evaluate(point, yaw);
     if (!next) return;
+    this.anchor = { x: point.x, z: point.z };
     this.current = next;
     this.revision++;
   }
@@ -38,7 +41,7 @@ export abstract class BuildingPlacement<T extends { site: Pose; issue?: string }
     const relative = (site.yaw - this.origin.yaw + radians) % fullTurn;
     // Убираем погрешность при возврате к исходному углу после полного оборота.
     const delta = Math.abs(relative) < 1e-10 || fullTurn - Math.abs(relative) < 1e-10 ? 0 : relative;
-    this.update(site, this.origin.yaw + delta);
+    this.update(this.anchor, this.origin.yaw + delta);
   }
 
   public reset(): void {
@@ -48,7 +51,7 @@ export abstract class BuildingPlacement<T extends { site: Pose; issue?: string }
   protected recheck(revision: number): T | undefined {
     if (revision !== this.revision) return;
     const { site } = this.current;
-    const next = this.evaluate(site, site.yaw);
+    const next = this.evaluate(this.anchor, site.yaw);
     if (!next) return;
     this.current = next;
     if (!next.issue) return next;

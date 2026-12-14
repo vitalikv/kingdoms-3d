@@ -1,4 +1,7 @@
 import type { MapSettings } from '@/core/MapSettings';
+import type { BuildingKind, Goods, Profession } from '@/core/Buildings';
+import type { BuildIssue } from '../terrain/Construction';
+import type { SaveGame } from '../units/SaveGame';
 import type { ResourceKind } from '@/core/ResourceManager';
 import type { WorkInfo } from '../units/Gathering';
 import type { Inventory, InventoryCommand } from '@/core/Inventory';
@@ -22,6 +25,7 @@ export interface AssetUrls {
   lod: string[];
   scenery: string;
   hall: string;
+  village: string;
   grass: string;
   scree: string;
   cliff: string;
@@ -37,6 +41,35 @@ export interface PointerMessage {
   y: number;
 }
 
+export type VillageAction =
+  | { action: 'begin'; kind: BuildingKind }
+  | { action: 'build'; revision: number; draft: number; builder: UnitId }
+  | { action: 'turn' | 'cancel' | 'idle' | 'save' }
+  | { action: 'invite'; role: Profession; population: number }
+  | { action: 'resume'; building: number; builder: UnitId }
+  | { action: 'pause' | 'enable' | 'locate'; building: number }
+  | { action: 'trade'; building: number; deal: number };
+
+export interface VillageReport {
+  population: number;
+  capacity: number;
+  idle: number;
+  builders: { id: UnitId; label: string; free: boolean }[];
+  products: Goods;
+  hungry: boolean;
+  mealIn: number;
+  selected?: number;
+  draft?: { kind: BuildingKind; id: number; revision: number; issue?: BuildIssue | 'offscreen' };
+  buildings: {
+    id: number;
+    kind: BuildingKind;
+    percent: number;
+    worker?: string;
+    enabled: boolean;
+    farm: boolean;
+    cycle: number;
+  }[];
+}
 export type MainToWorkerMsg =
   | {
       type: 'init';
@@ -47,7 +80,8 @@ export type MainToWorkerMsg =
       viewport: Viewport;
       reducedMotion: boolean;
     }
-  | { type: 'generate'; id: number; settings: MapSettings; settlement?: SettlementSettings }
+  | { type: 'generate'; id: number; settings: MapSettings; settlement?: SettlementSettings; saved?: SaveGame }
+  | ({ type: 'village'; mapId: number } & VillageAction)
   | { type: 'placement'; mapId: number; action: 'turn' | 'reset' }
   | { type: 'found'; mapId: number; revision: number }
   | { type: 'trial'; mapId: number; run: number; trial: Trial; recording?: Recording }
@@ -75,6 +109,10 @@ export type WorkerToMainMsg =
   | { type: 'placement'; mapId: number; revision: number; issue?: PlacementIssue | 'offscreen'; suggested: boolean }
   | { type: 'founded'; mapId: number; population: number; capacity: number }
   | { type: 'stock'; mapId: number; kind: ResourceKind; amount: number }
+  | { type: 'village'; mapId: number; data: VillageReport }
+  | { type: 'notice'; mapId: number; text: string }
+  | { type: 'saved'; mapId: number; data: SaveGame }
+  | { type: 'loadFailed'; mapId: number }
   | { type: 'menu' }
   | { type: 'cursor'; mapId: number; cursor: MapCursor }
   | {
@@ -83,6 +121,7 @@ export type WorkerToMainMsg =
       unit: UnitInfo | null;
       state: OrderState;
       work?: WorkInfo;
+      task?: string;
       source: SourceInfo | null;
       hallPlaces?: number;
       inventory?: Inventory;

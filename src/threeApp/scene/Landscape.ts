@@ -1,6 +1,11 @@
 import * as T from 'three';
 import type { Wardrobe } from '../units/Wardrobe';
 import { HallPlacement } from '../terrain/Placement';
+import { SitePlacement } from '../terrain/Construction';
+import type { BuildingKind } from '../../core/Buildings';
+import { Village } from '../units/Village';
+import { restoreGame, type SaveGame } from '../units/SaveGame';
+import { VillageView } from './VillageView';
 import { terrainHit } from '../terrain/Navigation';
 import { sampler, smooth } from '../terrain/Terrain';
 import type { Environment, HeightSampler, Patch, SourceInfo } from '../terrain/TerrainTypes';
@@ -22,7 +27,10 @@ export class Landscape {
   public onTreeCut?: (patch: Patch) => void;
   private draft?: { model: T.Object3D; placement: HallPlacement };
   private previewDepth?: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
-  private inspected: PropHit | 'hall' | null = null;
+  private inspected: PropHit | 'hall' | number | null = null;
+  public readonly village?: Village;
+  public site?: SitePlacement;
+  public readonly structures: VillageView;
 
   private readonly mirror = new T.PerspectiveCamera();
   private readonly target = new T.WebGLRenderTarget(640, 384);
@@ -32,7 +40,7 @@ export class Landscape {
   private readonly hall: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
 
   constructor(env: Environment, textures: Textures, wardrobe: Wardrobe, scenery: T.Object3D,
-    model: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>, extra?: Spawn[], lod?: T.Object3D[]) {
+    model: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>, library: T.Object3D, extra?: Spawn[], lod?: T.Object3D[]) {
     this.env = env;
     this.at = sampler(env);
     this.uniforms = sharedUniforms(env, textures, this.target.texture);
@@ -55,11 +63,14 @@ export class Landscape {
     this.root.add(this.hall);
     this.vegetation = new Foliage(this.root, env, this.uniforms, this.at, scenery);
     this.party = new Party(env, this.at, wardrobe, workerMaterial(this.uniforms), this.uniforms, extra, !!lod);
+    if (!extra) this.village = new Village(env, this.at, this.party);
+    this.structures = new VillageView(library, this.uniforms, model.material.map!, this.at);
+    this.root.add(this.structures.root);
     this.party.gathering.onDepleted = target => {
       this.vegetation.deplete(target);
       if (isTree(target.kind)) this.onTreeCut?.(target.patch);
       const active = this.inspected;
-      if (active && active !== 'hall' && !staysAfterHarvest(target.kind) && sameProp(active, target))
+      if (active && typeof active === 'object' && !staysAfterHarvest(target.kind) && sameProp(active, target))
         this.sourceMarker.set(0, 0, 0);
     };
     if (lod) this.distant = new DistantUnits(this.party, wardrobe, this.uniforms, lod);
@@ -79,21 +90,29 @@ export class Landscape {
     this.uniforms.hall.value.set(x, z, Math.cos(yaw), Math.sin(yaw));
   }
 
+  public get hallPlacement() { return this.draft?.placement; }
+
   public get placement() {
-    return this.draft?.placement;
+    return this.site ?? this.draft?.placement;
   }
 
   public readonly pickPreview = (caster: T.Raycaster) => {
-    const draft = this.draft;
-    if (!draft?.model.visible) return;
+    const draft = this.site ? { model: this.structures.ghost, placement: this.site } : this.draft;
+    if (!draft?.model?.visible) return;
     const [hit] = caster.intersectObject(draft.model, true);
     if (!hit) return;
     const ground = terrainHit(caster.ray, this.env, this.at);
     if (hit.point.y < 0 || (ground && ground.distance < hit.distance)) return;
+    if (this.site && ((caster.intersectObject(this.hall)[0]?.distance ?? Infinity) < hit.distance ||
+        (this.structures.pick(caster)?.distance ?? Infinity) < hit.distance)) return;
     if (!this.vegetation.pick(caster, hit.distance)) return draft.placement;
   };
 
   public preview(playing: boolean): void {
+    if (this.site) {
+      this.structures.preview(playing ? this.site.current.site : undefined, !!this.site.current.issue);
+      return;
+    }
     if (!this.placement || !this.previewDepth) return;
     const { site, issue } = this.placement.current;
     for (const mesh of [this.hall, this.previewDepth]) {
@@ -104,8 +123,27 @@ export class Landscape {
     this.hall.material.uniforms.preview.value = issue ? -1 : 1;
   }
 
-  public found(revision: number): boolean {
-    if (!this.placement?.found(revision)) return false;
+  public begin(kind: BuildingKind, center: T.Vector3) {
+    if (!this.village || !this.env.hall || this.site) return;
+    this.deselect();
+    this.site = new SitePlacement(this.village, kind, center);
+  }
+
+  public cancel() {
+    this.site = undefined;
+    this.structures.preview();
+  }
+
+  public restore(data: SaveGame) {
+    const placement = this.draft!.placement;
+    placement.move(data.hall);
+    placement.turn(data.hall.yaw - placement.current.site.yaw);
+    if (!this.found(placement.revision, true)) throw new Error('Площадка ратуши изменилась');
+    restoreGame(this.village!, data, hit => this.vegetation.deplete(hit));
+  }
+
+  public found(revision: number, restoring = false): boolean {
+    if (!this.draft?.placement.found(revision)) return false;
     this.previewDepth?.removeFromParent();
     this.previewDepth?.material.dispose();
     this.previewDepth = undefined;
@@ -113,17 +151,30 @@ export class Landscape {
     this.showHall();
     this.uniforms.heights.value.needsUpdate = this.uniforms.surface.value.needsUpdate = true;
     this.vegetation.refreshSite();
-    this.party.spawnInitialParty();
+    if (!restoring) this.party.spawnInitialParty();
     return true;
   }
 
   public get source(): SourceInfo | null {
     const hit = this.inspected;
-    return hit && hit !== 'hall' ? sourceInfo(hit.patch, hit.kind, hit.index) : null;
+    return hit && typeof hit === 'object' ? sourceInfo(hit.patch, hit.kind, hit.index) : null;
   }
 
   public get sourceMarker() {
     return this.uniforms.source.value;
+  }
+
+  public selectBuilding(id: number) {
+    this.deselect();
+    this.inspected = id;
+  }
+
+  public get selectedBuilding() {
+    return typeof this.inspected === 'number' ? this.inspected : undefined;
+  }
+
+  public behindBuilding(ray: T.Raycaster) {
+    return !!ray.intersectObject(this.hall, false).length || !!this.structures.pick(ray);
   }
 
   public get hallSelected(): boolean {
@@ -139,22 +190,28 @@ export class Landscape {
 
   public click(caster: T.Raycaster, action: ClickAction): boolean {
     if (!this.env.hall) return false;
-    const [building] = caster.intersectObject(this.hall, false);
+    const [hall] = caster.intersectObject(this.hall, false);
+    const building = this.structures.pick(caster);
     return this.party.click(caster, action, (limit) => {
-      const visibleHall = !!building && building.distance <= limit;
-      return this.vegetation.pick(caster, visibleHall ? building.distance : limit) ?? (visibleHall ? 'hall' : null);
+      let target: 'hall' | number | null = null;
+      if (hall && hall.distance <= limit) { target = 'hall'; limit = hall.distance; }
+      if (building && building.distance <= limit) {
+        target = building.object.userData.id;
+        limit = building.distance;
+      }
+      return this.vegetation.pick(caster, limit) ?? target;
     }, hit => {
       const prev = this.inspected;
       this.sourceMarker.set(0, 0, 0);
-      if (hit && hit !== 'hall') {
-        const same = prev && prev !== 'hall' && sameProp(prev, hit);
+      if (hit && typeof hit === 'object') {
+        const same = prev && typeof prev === 'object' && sameProp(prev, hit);
         this.inspected = same ? null : hit;
         if (!same) {
           const items = hit.patch[hit.kind], i = hit.index * 6;
           this.sourceMarker.set(items[i], items[i + 2], obstacleRadius(hit.kind, items[i + 3]));
         }
       } else {
-        this.inspected = hit === 'hall' && prev !== 'hall' ? 'hall' : null;
+        this.inspected = hit === prev ? null : hit;
       }
       this.hall.material.uniforms.selected.value = this.hallSelected;
     });
@@ -216,6 +273,7 @@ export class Landscape {
     this.vegetation.dispose();
     this.previewDepth?.material.dispose();
     this.hall.material.dispose();
+    this.structures.dispose();
     this.party.dispose();
     this.distant?.dispose();
     this.uniforms.heights.value.dispose();

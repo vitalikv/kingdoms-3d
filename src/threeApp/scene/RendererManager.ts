@@ -6,7 +6,8 @@ import type { AssetUrls, Viewport } from '../worker/WorkerTypes';
 import { CameraManager } from './CameraManager';
 import { Landscape } from './Landscape';
 import { loadTextures, makeSky, SUN, type Textures } from './Materials';
-import { drawPlacement } from './PlacementGuide';
+import { ActivityGuide, drawPlacement } from './PlacementGuide';
+import type { SaveGame } from '../units/SaveGame';
 import { Minimap } from './Minimap';
 import { Wardrobe } from '../units/Wardrobe';
 import type { Spawn, Unit } from '../units/Party';
@@ -25,6 +26,8 @@ export class RendererManager extends ContextSingleton {
   private wardrobe!: Wardrobe;
   private readonly portraits = new Portraits();
   private scenery!: GLTF;
+  private buildings!: GLTF;
+  private activity = new ActivityGuide();
   private hall!: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
   private shadowKey = '';
   private landscape?: Landscape;
@@ -55,10 +58,11 @@ export class RendererManager extends ContextSingleton {
   public async loadAssets(assets: AssetUrls): Promise<void> {
     const loader = new GLTFLoader();
     this.lodUrls = assets.lod;
-    [this.textures, this.wardrobe, this.scenery, this.hall] = await Promise.all([
+    [this.textures, this.wardrobe, this.scenery, this.buildings, this.hall] = await Promise.all([
       loadTextures(assets),
       loader.loadAsync(assets.models).then((gltf) => new Wardrobe(gltf)),
       loader.loadAsync(assets.scenery),
+      loader.loadAsync(assets.village),
       loader.loadAsync(assets.hall).then(({ scene }) => {
         const hall = scene.getObjectByName('TownHall');
         if (!(hall instanceof T.Mesh) || !hall.material.map) throw new Error('В модели ратуши нет меша с текстурой');
@@ -74,9 +78,15 @@ export class RendererManager extends ContextSingleton {
     return this.libraries ??= Promise.all(this.lodUrls.map(url => loader.loadAsync(url).then(model => model.scene)));
   }
 
-  public setMap(env: Environment, type: number, extra?: Spawn[], levels?: T.Object3D[], detail?: SettlementSettings['detail']): Landscape {
+  public setMap(env: Environment, type: number, extra?: Spawn[], levels?: T.Object3D[], detail?: SettlementSettings['detail'], saved?: SaveGame): Landscape {
     this.forced = detail === 'lod1' ? 1 : detail === 'lod2' ? 2 : undefined;
-    const world = new Landscape(env, this.textures, this.wardrobe, this.scenery.scene, this.hall, extra, levels);
+    const world = new Landscape(env, this.textures, this.wardrobe, this.scenery.scene, this.hall, this.buildings.scene, extra, levels);
+    if (saved) {
+      try { world.restore(saved); }
+      catch (error) { world.dispose(); throw error; }
+    }
+    this.activity = new ActivityGuide();
+    this.guide.width = this.guide.height = 1;
     this.landscape?.dispose();
     this.landscape = world;
     this.scene.add(world.root);
@@ -183,6 +193,11 @@ export class RendererManager extends ContextSingleton {
       landscape.update(camera, focus, distance, this.omit !== 'reflection');
     }
     if (dirty || unitsChanged) {
+      if (landscape.village) {
+        landscape.structures.update(landscape.village, landscape.selectedBuilding);
+        if (view.playing && !landscape.placement)
+          this.activity.draw(this.guide, this.viewport, camera, landscape);
+      }
       if (landscape.distant && this.omit !== 'units') {
         // Materials.sunlight() fades to zero shadow influence at 405.
         if (distance >= 405) {

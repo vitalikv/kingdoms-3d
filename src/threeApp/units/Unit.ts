@@ -94,7 +94,7 @@ export class Unit {
     rig.updateMatrixWorld(true);
   }
 
-  public advance(dt: number, at: HeightSampler, animate: boolean): boolean {
+  public advance(dt: number, at: HeightSampler, animate: boolean, speedFactor = 1): boolean {
     const { path, position: p } = this;
     if (!path.length && !this.weight) return false;
     let step = 0;
@@ -104,7 +104,7 @@ export class Unit {
       const angle = Math.atan2(dx, dz) - this.yaw;
       const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
       this.yaw += T.MathUtils.clamp(turn, -dt * 10, dt * 10);
-      step = Math.min(length, speed * dt * Math.max(0, Math.cos(turn)));
+      step = Math.min(length, speed * speedFactor * dt * Math.max(0, Math.cos(turn)));
       if (step >= length) {
         p.x = path[0].x;
         p.z = path[0].z;

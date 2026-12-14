@@ -3,6 +3,7 @@ import { ContextSingleton } from '../../core/ContextSingleton.ts';
 import { clearPitch, smooth } from '../terrain/Terrain.ts';
 import type { Environment, HeightSampler } from '../terrain/TerrainTypes.ts';
 import type { HallPlacement } from '../terrain/Placement.ts';
+import type { SitePlacement } from '../terrain/Construction.ts';
 import { hallPoint } from '../terrain/TownHall.ts';
 import { terrainHit } from '../terrain/Navigation.ts';
 import { partyRadius } from '../units/Roster.ts';
@@ -11,7 +12,7 @@ import type { Viewport } from '../worker/WorkerTypes';
 interface CameraTerrain {
   env: Pick<Environment, 'size' | 'start' | 'startX' | 'hall'> & Partial<Pick<Environment, 'step'>>;
   at: HeightSampler;
-  placement?: HallPlacement;
+  placement?: HallPlacement | SitePlacement;
 }
 
 const { clamp, lerp, degToRad } = T.MathUtils;
@@ -88,11 +89,15 @@ export class CameraManager extends ContextSingleton {
       const p = hallPoint(site, 0, 1.75);
       focus.set(p.x, 0, p.z);
       this.yaw = site.yaw + (portrait ? .28 : .49);
-      this.pitch = .618;
+      this.pitch = 'kind' in site ? 1 : .618;
       // Оставляем место над флагом и под пятью метками на небольших экранах.
       const distance = portrait ? clamp(24.5 / (1 - 348 / height), 36, 56)
         : height < 760 ? clamp(24 / (1 - 223 / Math.max(height, 300)), 38, 53) : 35.75;
       this.distance = Math.max(distance, 16.9 / camera.aspect);
+      if ('kind' in site && site.kind === 'bridge') {
+        this.distance = Math.max(this.distance, 65 / Math.min(1, camera.aspect * 1.65));
+        this.pitch = 1.19;
+      }
       return;
     }
 
