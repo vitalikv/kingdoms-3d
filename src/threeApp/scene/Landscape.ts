@@ -2,7 +2,7 @@ import * as T from 'three';
 import type { Wardrobe } from '../units/Wardrobe';
 import { HallPlacement } from '../terrain/Placement';
 import { SitePlacement } from '../terrain/Construction';
-import type { BuildingKind } from '../../core/Buildings';
+import { centerLevels, type BuildingKind } from '../../core/Buildings';
 import { Village } from '../units/Village';
 import { restoreGame, type SaveGame } from '../units/SaveGame';
 import { VillageView } from './VillageView';
@@ -38,6 +38,8 @@ export class Landscape {
   private readonly tiles: TerrainTiles;
   private readonly vegetation: Foliage;
   private readonly hall: T.Mesh<T.BufferGeometry, T.ShaderMaterial>;
+  private readonly centers: T.BufferGeometry[];
+  private readonly scaffold: T.Mesh;
 
   constructor(env: Environment, textures: Textures, wardrobe: Wardrobe, scenery: T.Object3D,
     model: T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>, library: T.Object3D, extra?: Spawn[], lod?: T.Object3D[]) {
@@ -45,7 +47,15 @@ export class Landscape {
     this.at = sampler(env);
     this.uniforms = sharedUniforms(env, textures, this.target.texture);
     this.tiles = new TerrainTiles(this.root, env, this.uniforms);
-    this.hall = new T.Mesh(model.geometry, hallMaterial(this.uniforms, model.material.map!));
+    const geometry = (name: string) => {
+      const mesh = name === model.name ? model : library.getObjectByName(name);
+      if (!(mesh instanceof T.Mesh)) throw new Error('В библиотеке нет модели ' + name);
+      return mesh.geometry as T.BufferGeometry;
+    };
+    this.centers = centerLevels.map(plan => geometry(plan.model));
+    this.hall = new T.Mesh(extra ? model.geometry : this.centers[0], hallMaterial(this.uniforms, model.material.map!));
+    this.scaffold = new T.Mesh(geometry('scaffold'), this.hall.material);
+    this.scaffold.castShadow = this.scaffold.receiveShadow = true;
     if (env.hall) this.showHall();
     else {
       this.draft = { model: this.hall, placement: new HallPlacement(env) };
@@ -53,7 +63,7 @@ export class Landscape {
       const depth = hallMaterial(this.uniforms, model.material.map!);
       depth.colorWrite = false;
       depth.transparent = depth.forceSinglePass = true;
-      const shell = this.previewDepth = new T.Mesh(model.geometry, depth);
+      const shell = this.previewDepth = new T.Mesh(this.hall.geometry, depth);
       shell.renderOrder = 10;
       this.hall.renderOrder = 11;
       this.hall.material.transparent = this.hall.material.forceSinglePass = true;
@@ -88,6 +98,16 @@ export class Landscape {
     hall.material.depthWrite = true;
     hall.material.uniforms.preview.value = 0;
     this.uniforms.hall.value.set(x, z, Math.cos(yaw), Math.sin(yaw));
+  }
+
+  public updateCenter(): boolean {
+    if (!this.village || !this.env.hall) return false;
+    const { level, upgrade } = this.village.center;
+    const changed = this.hall.geometry !== this.centers[level];
+    if (changed) this.hall.geometry = this.centers[level];
+    if (upgrade && !this.scaffold.parent) this.hall.add(this.scaffold);
+    else if (!upgrade && this.scaffold.parent) this.scaffold.removeFromParent();
+    return changed;
   }
 
   public get hallPlacement() { return this.draft?.placement; }
@@ -138,8 +158,9 @@ export class Landscape {
     const placement = this.draft!.placement;
     placement.move(data.hall);
     placement.turn(data.hall.yaw - placement.current.site.yaw);
-    if (!this.found(placement.revision, true)) throw new Error('Площадка ратуши изменилась');
+    if (!this.found(placement.revision, true)) throw new Error('Площадка центра изменилась');
     restoreGame(this.village!, data, hit => this.vegetation.deplete(hit));
+    this.updateCenter();
   }
 
   public found(revision: number, restoring = false): boolean {
@@ -166,7 +187,8 @@ export class Landscape {
 
   public selectBuilding(id: number) {
     this.deselect();
-    this.inspected = id;
+    this.inspected = id === 0 ? 'hall' : id;
+    this.hall.material.uniforms.selected.value = this.hallSelected;
   }
 
   public get selectedBuilding() {
@@ -174,7 +196,7 @@ export class Landscape {
   }
 
   public behindBuilding(ray: T.Raycaster) {
-    return !!ray.intersectObject(this.hall, false).length || !!this.structures.pick(ray);
+    return !!ray.intersectObject(this.hall).length || !!this.structures.pick(ray);
   }
 
   public get hallSelected(): boolean {
@@ -190,7 +212,7 @@ export class Landscape {
 
   public click(caster: T.Raycaster, action: ClickAction): boolean {
     if (!this.env.hall) return false;
-    const [hall] = caster.intersectObject(this.hall, false);
+    const [hall] = caster.intersectObject(this.hall);
     const building = this.structures.pick(caster);
     return this.party.click(caster, action, (limit) => {
       let target: 'hall' | number | null = null;

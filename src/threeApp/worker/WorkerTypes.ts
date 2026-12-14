@@ -13,6 +13,7 @@ import type { SourceInfo } from '../terrain/TerrainTypes';
 import type { Recording, SettlementSettings, Trial } from '@/core/Benchmark';
 import type { Measurement } from '../benchmark/Metrics';
 import type { RenderSample } from '../scene/RenderStatistics';
+import type { GrowthReport } from '../ai/Growth';
 
 export interface Viewport {
   width: number;
@@ -43,10 +44,13 @@ export interface PointerMessage {
 }
 
 export type VillageAction =
-  | { action: 'autopilot'; enabled: boolean }
+  | { action: 'autopilot'; enabled: boolean; growth?: boolean }
   | { action: 'begin'; kind: BuildingKind }
   | { action: 'build'; revision: number; draft: number; builder: UnitId }
   | { action: 'turn' | 'cancel' | 'idle' | 'speed' | 'save' }
+  | { action: 'center' }
+  | { action: 'upgrade'; level: number; resume: boolean; builder: UnitId }
+  | { action: 'pauseUpgrade'; level: number }
   | { action: 'invite'; role: Profession; population: number }
   | { action: 'resume'; building: number; builder: UnitId }
   | { action: 'pause' | 'enable' | 'locate'; building: number }
@@ -54,7 +58,8 @@ export type VillageAction =
 
 export interface VillageReport {
   speed: GameSpeed;
-  autopilot: { enabled: boolean; goal: string; completed: number };
+  center: { level: number; percent?: number; worker?: string };
+  autopilot: { enabled: boolean; goal: string; completed: number; growth?: GrowthReport };
   population: number;
   capacity: number;
   idle: number;

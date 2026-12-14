@@ -25,9 +25,9 @@ function activity({ work, state }: Order, hint: string): string {
     case 'approach': return 'Идёт к источнику';
     case 'working': return verbs[work.resource!] + (work.specialist ? ' · +50%' : '');
     case 'delivery': return 'Несёт груз на разгрузку';
-    case 'unreachable': return work.amount ? 'Нет пути к ратуше' : 'Нет пути к источнику';
+    case 'unreachable': return work.amount ? 'Нет пути к центру поселения' : 'Нет пути к источнику';
     case 'finished': return 'Поблизости больше нет ресурсов этого вида';
-    default: return work.amount && state === 'idle' ? 'Укажите ратушу для разгрузки' : hint;
+    default: return work.amount && state === 'idle' ? 'Укажите центр поселения для разгрузки' : hint;
   }
 }
 

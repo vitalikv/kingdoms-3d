@@ -5,6 +5,7 @@ import { kinds, mealInterval, type BuildingKind } from '../src/core/Buildings.ts
 import { SIZES, TYPES, type MapSettings } from '../src/core/MapSettings.ts';
 import { resourceKinds } from '../src/core/ResourceManager.ts';
 import { standardPolicy, type Policy } from '../src/threeApp/ai/Economy.ts';
+import type { growthPolicy } from '../src/threeApp/ai/Growth.ts';
 import { generateEnvironment } from '../src/threeApp/terrain/Environment.ts';
 import { findPath } from '../src/threeApp/terrain/Navigation.ts';
 import { HallPlacement } from '../src/threeApp/terrain/Placement.ts';
@@ -36,7 +37,8 @@ export function start(settings: MapSettings, moved = false, restoring = false) {
 }
 
 // Единственное действие после основания — включение автопилота. Никаких приказов в цикле.
-export function simulate(settings: MapSettings, policy = standardPolicy, limit = 1500, moved = false) {
+export function simulate(settings: MapSettings, policy = standardPolicy, limit = 1500, moved = false,
+  growth?: typeof growthPolicy) {
   const v = start(settings, moved);
   const { x, z, yaw } = v.env.hall!;
   const finished: Partial<Record<BuildingKind, number>> = {};
@@ -44,8 +46,10 @@ export function simulate(settings: MapSettings, policy = standardPolicy, limit =
   const upgrades: { title: string; seconds: number }[] = [];
   let seconds = 0, last = '', stalled = 0, longestStall = 0, full = 0, missed = 0, after = 0;
   let harvest = 0, sixth = 0;
+  let idle = 0, residents = 0;
   v.ai.policy = policy;
-  v.ai.setEnabled(true);
+  v.ai.setEnabled(true, !!growth);
+  if (growth) v.ai.growth!.policy = growth;
   try {
     while (seconds < (full ? full + 2 * mealInterval : limit)) {
       const meal = v.mealTime;
@@ -53,6 +57,10 @@ export function simulate(settings: MapSettings, policy = standardPolicy, limit =
       const cycle = field?.cycle ?? 0;
       for (let i = 0; i < 60; i++) v.update(1 / 60);
       seconds++;
+      if (growth) {
+        residents += v.units.length;
+        idle += v.units.filter(u => v.idle(u)).length;
+      }
       // Новоприбывшим в тесте тоже не требуется скелет.
       for (const u of v.units) if (u.model) u.release();
       if (!sixth && v.units.length > 5) sixth = seconds;
@@ -79,6 +87,7 @@ export function simulate(settings: MapSettings, policy = standardPolicy, limit =
     return {
       ...settings, hall: { x, z, yaw }, seconds, finished, sequence, upgrades, sixth, full, population: v.units.length,
       missed, longestStall, passable, harvest, traded: v.ai.traded, hungryAfter: after,
+      growth: growth && { idle: idle / residents, gold: v.stock.get('gold'), capacity: v.capacity },
       success: !!full && !!sixth && passable && !!harvest && !after && v.ai.traded,
       missing: kinds.filter(k => !finished[k]), reason: full ? undefined : 'Лимит времени · ' + v.ai.goal,
     };

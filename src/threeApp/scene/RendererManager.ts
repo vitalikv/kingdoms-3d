@@ -181,6 +181,7 @@ export class RendererManager extends ContextSingleton {
     const view = CameraManager.inst();
     const { camera, focus, distance } = view;
 
+    if ((dirty || unitsChanged) && landscape.village && landscape.updateCenter()) dirty = true;
     if (unitsChanged) renderer.shadowMap.needsUpdate = true;
     if (dirty) {
       view.update(!!landscape.party.selected);

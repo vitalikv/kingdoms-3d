@@ -105,12 +105,16 @@ export class Supply {
     for (const { k, u } of options.sort((a, b) => b.score - a.score)) {
       if (!v.idle(u) || this.retry.has(k)) continue;
       const count = workers.get(k) ?? 0;
-      const limit = k === 'wood' && e.need(k) > 24 ? policy.woodcutters :
+      const base = k === 'wood' && e.need(k) > 24 ? policy.woodcutters :
         (k === 'food' && e.urgent || k === 'stone' && e.need(k) > 10) ? 2 : 1;
+      // Оставляем руки для других материалов, даже если леса хватит на весь отряд.
+      const limit = v.ai.growth && k !== 'food' ?
+        Math.max(base, Math.min(v.ai.growth.slots[k], Math.ceil(v.units.length / 2))) : base;
       if (count >= limit) continue;
       if (++searches > 3) break;
-      const radius = this.radius.get(k) ?? 80;
-      const hits = byYield(v, u, v.nearby(u, v.env.hall!, [k], radius, k === 'stone' ? 18 : 6));
+      const radius = this.radius.get(k) ?? (v.ai.growth && k === 'stone' ? 160 : 80);
+      const samples = k === 'stone' ? (v.ai.growth ? 48 : 18) : 6;
+      const hits = byYield(v, u, v.nearby(u, v.env.hall!, [k], radius, samples));
       if (!hits.length) { this.failed(v, k, radius); continue; }
       const hit = hits.find(h => gathering.assign(u, h));
       if (!hit) continue;

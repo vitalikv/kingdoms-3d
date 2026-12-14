@@ -10,7 +10,8 @@
 .village-row {display:flex;align-items:center;gap:6px}
 #village-tools .tool {height:39px;font-size:14px;padding:0 12px}
 #build-list {color:#ffd990;border-color:#deb56a}
-#autopilot[aria-pressed=true] {background:#214932f5;color:#e3ffd3;border-color:#a4d288}
+:is(#autopilot,#growth)[aria-pressed=true] {background:#214932f5;color:#e3ffd3;border-color:#a4d288}
+#growth[aria-pressed=true] svg {color:#c3ef9b}
 #autopilot[aria-pressed=true] svg {color:#c3ef9b;stroke-width:3}
 #autopilot[aria-pressed=true] path:first-child,#autopilot[aria-pressed=false] path:last-child {display:none}
 #ai-status {width:min(330px,100%);margin-top:5px;padding:8px 10px 7px;background:#10201deb;border:1px solid #d5b47670;border-radius:4px;color:#faeccd;font-size:13px;pointer-events:none}
@@ -18,7 +19,23 @@
 #ai-progress {display:block;width:100%;margin-top:6px;height:5px;accent-color:#adde93;border:0;border-radius:3px;overflow:hidden;background:#4b5548}
 #ai-progress::-webkit-progress-bar {background:#4b5548}
 #ai-progress::-webkit-progress-value {background:#adde93}
-#village-tools:has(#projects:not([hidden])) #ai-status {display:none}
+#growth-status {margin-bottom:7px;padding-bottom:7px;border-bottom:1px solid #d5b47652}
+#growth-values {display:grid;grid-template-columns:1fr 1.15fr 1.65fr;text-align:center;color:#e2d5b7;font-size:12px}
+#growth-values > span + span {border-left:1px solid #d5b47652}
+#growth-values strong {display:block;margin-top:3px;color:#ffda8b;font:600 19px/1.1 var(--serif);font-variant-numeric:tabular-nums}
+#growth-reason {margin-top:7px;color:#c3ef9b;text-align:center}
+#village-tools:has(#projects:not([hidden])) :is(#ai-status,#center-open) {display:none}
+#center-open {width:min(330px,100%);margin-top:5px;padding:6px 9px;min-height:36px;border-radius:4px;
+  background:#10201df0;border:1px solid #d5b47687;color:#faeccd;gap:7px;font-size:13px;font-variant-numeric:tabular-nums}
+#center-open:hover,#center-open[aria-expanded=true] {border-color:var(--gold);background:#343528}
+#center-open svg,#center-level,#center-next {color:var(--gold)}
+#center-open svg:last-child {width:12px}
+#center-open[aria-expanded=true] svg:last-child {transform:rotate(-90deg)}
+#center-level {font-size:12px}
+#center-next {margin-left:auto}
+#center-open.ready #center-next {color:#bce99c}
+#center-open.ready {border-color:#a4d288}
+#center-open strong {font:600 16px/1.2 var(--serif)}
 #village-tools #save-game {padding:0;min-width:40px}
 #idle-unit,#game-speed {font-variant-numeric:tabular-nums}
 #idle-unit svg {display:none}
@@ -40,6 +57,15 @@
 #project-items small {font-size:11px;text-align:right;max-width:165px;color:#bce99c}
 #project-items .poor small {color:#efb198}
 #civic {left:50%;bottom:var(--edge);transform:translateX(-50%);width:min(440px,100% - var(--edge)*2);max-height:70svh;overflow:auto}
+#civic #center-toggle {margin-left:auto;padding:4px 10px;min-height:32px;font-size:13px;color:#ffdd9e}
+#center-toggle:not([hidden]) + #close-civic {margin-left:0}
+#center-steps {display:grid;grid-template-columns:repeat(3,1fr);gap:4px 6px;margin:6px 0 10px;padding:0;list-style:none;counter-reset:level}
+#center-steps li {counter-increment:level;display:flex;align-items:center;gap:5px;padding:5px 3px;border-top:2px solid #7e887b60;
+  color:#b9bdb3;font-size:12px}
+#center-steps li::before {content:counter(level);color:#e4cc9e;font-variant-numeric:tabular-nums}
+#center-steps li.done {color:#c6e7ad;border-color:#94b784}
+#center-steps li.done::before {content:'✓';color:inherit}
+#center-steps [aria-current=step] {color:var(--gold);border-color:var(--gold);background:#f4ca7514}
 #civic-detail {margin:2px 0 4px}
 #civic-cost {font-size:13px;color:#f3d9aa}
 #civic-actions {margin-top:9px}
@@ -54,50 +80,78 @@
 .playing:has(#village:not([hidden])) #established {pointer-events:none}
 @media (max-width:980px) {
   #village-tools .tool {height:36px;padding:0 9px;font-size:13px;gap:6px}
+  #growth > span span {display:none}
   #objective {font-size:12px}
   #hud:has(#civic:not([hidden])) #map-buttons {display:grid;grid-template-columns:repeat(2,1fr)}
 }
 @media (max-width:760px) {
+  #autopilot > span span,#game-speed svg {display:none}
   #hud:has(#civic:not([hidden])) #map-controls {bottom:calc(var(--edge) + 174px)}
   #hud:has(#civic:not([hidden])) #compass,#hud:has(#civic:not([hidden]) #trade-list:not([hidden])) #map-buttons {display:none}
   #hud:has(#civic:not([hidden])) #map-buttons button {height:37px;width:37px;min-width:37px}
-  #hud:has(#village:not([hidden])) #source {position:absolute;top:calc(var(--edge) + 132px);left:0;z-index:1}
+  #hud:has(#village:not([hidden])) #source {position:absolute;top:calc(var(--edge) + 173px);left:0;z-index:1}
+  #hud:has(#ai-status:not([hidden])) #source {top:calc(var(--edge) + 228px)}
+  #hud:has(#growth-status:not([hidden])) #source {top:calc(var(--edge) + 312px)}
+  #hud:has(#civic:not([hidden]) #center-steps:not([hidden])) #map-controls {display:none}
   #civic {font-size:13px;padding:10px 12px}
   #projects {padding:10px;max-height:calc(100svh - var(--edge)*2 - 99px)}
   #project-items small {max-width:127px}
 }
-@media (max-width:620px) {
+@media (max-width:700px) {
+  .playing:has(#village:not([hidden])) #webgl-stats {--stats-height:36px}
   .playing:has(#village:not([hidden])) #stats-button {display:flex;justify-content:center;width:var(--top-height);padding:0}
   .playing:has(#village:not([hidden])) #stats-button svg {display:block}
   .playing:has(#village:not([hidden])) #stats-button :is(b,span) {display:none}
 }
 @media (max-width:539px) {
-  #village-tools {top:calc(var(--edge) + 152px)}
+  #village-tools {top:calc(var(--edge) + 152px);min-width:min(295px,100% - var(--edge)*2)}
   .playing.building #webgl-stats {--stats-top:calc(var(--edge) + var(--top-height)*3 + 19px)}
-  #game-speed svg {display:none}
+  #growth svg,#build-list svg {display:none}
   #village-tools .tool {padding:0 8px;min-width:35px;font-size:12px}
   #village-tools #save-game {min-width:35px}
   #village-tools #autopilot {padding:0 6px}
-  #autopilot > span span {display:none}
-  #ai-status {font-size:12px;width:min(295px,100%);padding:6px 8px}
-  #hud:has(#ai-status:not([hidden])) #source {top:calc(var(--edge) + 270px)}
+  #growth-values {font-size:11px}
+  #growth-values strong {font-size:17px}
+  #ai-status,#center-open {font-size:12px;width:min(295px,100%);padding:6px 8px}
+  #center-open {gap:5px;min-height:32px}
+  #center-open strong {font-size:14px}
+  #center-steps li {font-size:11px;padding:4px 0;gap:3px}
+  #center-steps {gap:3px}
   #objective {font-size:11px}
   #projects {max-height:calc(100svh - var(--edge)*2 - 199px)}
-  #hud:has(#village:not([hidden])) #source {top:calc(var(--edge) + 224px);width:calc(100% - 2*var(--edge))}
+  #hud:has(#village:not([hidden])) #source {top:calc(var(--edge) + 262px);width:calc(100% - 2*var(--edge))}
+  #hud:has(#ai-status:not([hidden])) #source {top:calc(var(--edge) + 308px)}
+  #hud:has(#growth-status:not([hidden])) #source {top:calc(var(--edge) + 388px)}
   #hud:has(#village:not([hidden])) #source > svg {display:block}
   #civic-actions {gap:5px}
   #civic-actions button,#civic-actions select {padding:4px 6px}
   #civic-title {font-size:17px}
 }
-@media (max-width:429px) {
+@media (max-width:760px), (max-height:540px) {
+  #village-tools:has(#center-open[aria-expanded=true]) :is(#center-open,#objective,#ai-status) {display:none}
+}
+@media (max-width:499px) {
   #idle-unit svg {display:block}
   #idle-unit > span span:first-child {display:none}
 }
+@media (max-width:409px) {
+  #autopilot svg {display:none}
+  #village-tools > .village-row {gap:4px}
+  #village-tools .tool {padding-inline:6px}
+}
 @media (max-width:370px) {
-  #build-list svg {display:none}
+  #build-list svg,#center-open svg:last-child {display:none}
+  #center-open {font-size:11px;gap:4px;padding-inline:5px}
+  #center-open strong {font-size:13px}
+  #civic #center-toggle {font-size:11px;padding:4px 5px}
+  #center-steps li {font-size:10px}
   #village-tools > .village-row {gap:3px}
   #village-tools #autopilot {gap:3px;padding:0 4px}
   #village-tools .tool {font-size:11px;padding:0 6px}
+}
+@media (max-width:349px) {
+  #build-list svg {display:block}
+  #build-list span {display:none}
 }
 @media (max-height:540px) {
   #hud:has(#civic:not([hidden])) #map-controls {display:none}

@@ -6,11 +6,13 @@ import { sourceResource } from '../terrain/Resources.ts';
 import type { Unit } from '../units/Party.ts';
 import type { Village } from '../units/Village.ts';
 import { economy, priority, standardPolicy, type Economy, type Policy } from './Economy.ts';
+import { Growth } from './Growth.ts';
 import { distance, Sites } from './Sites.ts';
 import { Supply } from './Supply.ts';
 
 export interface AIState {
   enabled: boolean;
+  growth?: boolean;
   traded: boolean;
   gathering: number[];
 }
@@ -21,6 +23,7 @@ const stone = trades.findIndex(t => t.input.gold && t.output.stone);
 
 export class SettlementAI {
   public enabled = false;
+  public growth?: Growth;
   public traded = false;
   public goal = '';
   public policy: Policy = standardPolicy;
@@ -32,8 +35,9 @@ export class SettlementAI {
   private lastProgress = '';
   private waiting = 0;
 
-  public setEnabled(enabled: boolean) {
+  public setEnabled(enabled: boolean, growth = false) {
     this.enabled = enabled;
+    this.growth = enabled && growth ? new Growth() : undefined;
     this.timer = 0;
     this.goal = enabled ? 'Оцениваем запасы и участки' : '';
     this.needs = undefined;
@@ -48,13 +52,13 @@ export class SettlementAI {
   }
 
   public save(units: Unit[]): AIState {
-    return { enabled: this.enabled, traded: this.traded, gathering: units.flatMap((u, i) =>
+    return { enabled: this.enabled, growth: !!this.growth, traded: this.traded, gathering: units.flatMap((u, i) =>
       this.supply.assigned.has(u) ? [i] : []) };
   }
 
   public restore(units: Unit[], state?: AIState) {
     if (!state) return;
-    this.setEnabled(state.enabled === true);
+    this.setEnabled(state.enabled === true, state.growth === true);
     this.traded = state.traded === true;
     for (const i of state.gathering) if (units[i]) this.supply.assigned.add(units[i]);
   }
@@ -76,6 +80,13 @@ export class SettlementAI {
   }
 
   private invite(v: Village, e: Economy) {
+    if (this.growth) {
+      const role = this.growth.plan(v, e, this.policy, this.timer);
+      if (!role) return;
+      const error = v.invite(role);
+      this.growth.report.reason = error ?? 'Новый житель · ' + professions[role];
+      return this.growth.report.reason;
+    }
     if (v.units.length >= e.target || v.hungry) return;
     const reserve = v.units.length + 1;
     if (v.stock.get('food') < inviteCost + reserve) return;
@@ -109,19 +120,20 @@ export class SettlementAI {
     if (!workers.length || sites.filter(b => v.worker(b)).length + (improving ? 1 : 0) >= this.policy.construction) return;
     const blocked = !!this.supply.blocked;
     const next = v.nextLevel;
-    if (next && !improving && !upgrade?.paused && (upgrade ||
-        (e.completed.has('house') && e.completed.has('field') && !e.urgent && v.available(next.cost) &&
-         !(blocked && e.missing.includes('bridge') && this.sites.crossing))) &&
+    const bridgeFirst = blocked && e.missing.includes('bridge') && this.sites.crossing;
+    const canExpand = e.completed.has('house') && e.completed.has('field') && !e.urgent && !bridgeFirst;
+    if (next && !improving && !upgrade?.paused && (upgrade || canExpand && v.available(next.cost)) &&
         workers.some(u => !v.improve(u.id)))
       return 'Улучшаем центр · ' + next.title;
     const candidates = e.missing.filter(k => !this.retry.has(k) && (k !== 'bridge' || this.sites.crossing) &&
       priority(k, e, blocked) && v.available(plans[k].cost));
     candidates.sort((a, b) => priority(b, e, blocked) - priority(a, e, blocked));
-    const kind = candidates[0];
+    // После ручного улучшения центра мест уже больше пяти. Приоритет дома
+    // тогда ниже, но зарезервированные материалы всё равно можно потратить на него.
+    const houseFirst = e.missing.includes('house') && !this.retry.has('house') && !e.urgent && !blocked;
+    const kind = houseFirst ? candidates.find(k => k === 'house') : candidates[0];
     if (!kind) return;
-    // Держим материалы для жилья и для открытия недоступных месторождений.
-    if (e.missing.includes('house') && !this.retry.has('house') && !e.urgent && kind !== 'house' && !blocked) return;
-    if (blocked && e.missing.includes('bridge') && kind !== 'bridge' && this.sites.crossing && !e.urgent &&
+    if (bridgeFirst && kind !== 'bridge' && !e.urgent &&
         this.supply.blocked !== 'wood' && this.supply.blocked !== 'stone') return;
     const target = kind === 'lodge' ? this.supply.locations.get('wood') :
       kind === 'quarry' ? this.supply.locations.get('stone') : undefined;
@@ -144,12 +156,14 @@ export class SettlementAI {
     if (paused) return 'На паузе · ' + plans[paused.site.kind].title;
     const next = v.nextLevel;
     if (next && v.center.upgrade) return (v.center.upgrade.paused ? 'На паузе · ' : 'Строим · ') + next.title;
-    if (e.completed.size === kinds.length && !next && !e.urgent)
-      return this.traded ? 'Все проекты готовы · хозяйство работает' :
-        this.supply.obstacle || 'Все проекты готовы · готовим обмен';
+    if (e.completed.size === kinds.length && !next && !e.urgent && !e.missing.length) {
+      if (!this.traded) return this.supply.obstacle || 'Все проекты готовы · готовим обмен';
+      if (this.growth && (e.cost.tools || e.cost.bricks)) return 'Выпускаем товары для рынка';
+      return 'Все проекты готовы · хозяйство работает';
+    }
     if (e.urgent) return 'Пополняем запасы еды';
     if (this.supply.blocked) return this.supply.obstacle;
-    if (e.missing.includes('house')) return 'Собираем на первый дом';
+    if (e.missing.includes('house')) return e.completed.has('house') ? 'Собираем на дом' : 'Собираем на первый дом';
     if (e.missing.includes('bridge') && !this.sites.crossing)
       return this.sites.surveyed ? 'Подходящей переправы пока нет' : 'Ищем место для моста';
     if (e.need('wood') > 0 || e.need('stone') > 0) return 'Заготавливаем материалы';
@@ -163,7 +177,7 @@ export class SettlementAI {
     this.timer -= dt;
     if (this.timer > 0) return false;
     this.timer = 2;
-    const e = economy(v, this.policy, this.traded);
+    const e = economy(v, this.policy, this.traded, this.growth);
     this.needs = e;
     this.sites.observe(v);
     if (e.missing.includes('bridge')) this.sites.survey(v, this.supply.toward);

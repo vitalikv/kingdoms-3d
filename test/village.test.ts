@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { builders, inviteCost, kinds, mealInterval, plans, type BuildingKind } from '../src/core/Buildings.ts';
+import { builders, centerLevels, inviteCost, kinds, mealInterval, plans, type BuildingKind } from '../src/core/Buildings.ts';
 import { Party } from '../src/threeApp/units/Party.ts';
 import { Wardrobe } from '../src/threeApp/units/Wardrobe.ts';
 import { Village } from '../src/threeApp/units/Village.ts';
@@ -65,7 +65,9 @@ function finish(v: Village, b: Building) {
 
 test('библиотека поселения содержит все проекты и две стадии стройки с цветом и UV', async () => {
   const { scene } = await asset('village');
-  for (const kind of [...kinds, 'foundation', 'frame']) {
+  const centers = centerLevels.slice(0, -1).map(l => l.model);
+  assert.equal(new Set(centers).size, 5);
+  for (const kind of [...kinds, 'foundation', 'frame', 'scaffold', ...centers]) {
     const mesh = scene.getObjectByName(kind);
     assert.ok(mesh instanceof T.Mesh, kind);
     for (const attribute of ['position', 'color', 'uv']) assert.ok(mesh.geometry.hasAttribute(attribute));
@@ -73,6 +75,92 @@ test('библиотека поселения содержит все проек
     assert.ok(box.min.x < 0 && box.max.x > 0 && box.min.z < 0 && box.max.z > 0);
     if (kind === 'house') assert.ok(box.max.y < 6 && box.max.y > 4);
   }
+});
+
+test('пять улучшений центра на одном участке, цена, подход строителя, жильё и приём жителей', () => {
+  const v = setup();
+  const free = v.env.free.slice(), hall = v.env.hall;
+  const [builder, other, , guard] = v.units;
+  try {
+    assert.equal(v.centerPlan.title, 'Лагерь');
+    assert.equal(v.capacity, 5);
+    assert.ok(v.improve(builder.id));
+    assert.equal(v.center.upgrade, undefined);
+    v.stock.set('wood', 28);
+    v.stock.set('stone', 6);
+    v.stock.set('food', inviteCost);
+    Object.assign(v.products, { boards: 24, bricks: 12, tools: 1 });
+    assert.ok(v.improve(guard.id));
+    assert.equal(v.stock.get('wood'), 28);
+    const grid = v.env.free;
+    v.env.free = new Uint8Array(free.length);
+    assert.ok(v.improve(builder.id));
+    assert.equal(v.stock.get('wood'), 28);
+    v.env.free = grid;
+    for (let i = 1; i < centerLevels.length; i++) {
+      const plan = centerLevels[i];
+      assert.equal(v.improve(builder.id), undefined);
+      assert.ok(v.improve(other.id));
+      assert.equal(v.worker(v.center.upgrade!), builder);
+      assert.equal(v.capacity, 4+i);
+      tick(v, plan.time / 2);
+      assert.equal(v.center.level, i-1);
+      until(v, () => !v.center.upgrade);
+      assert.equal(v.center.level, i);
+      assert.equal(v.capacity, plan.places);
+      assert.equal(v.env.hall, hall);
+      assert.deepEqual(v.env.free, free);
+      assert.ok(v.idle(builder));
+      if (i === 1) assert.equal(v.invite('miner'), undefined);
+    }
+    assert.equal(v.centerPlan.title, 'Ратуша');
+    assert.equal(v.capacity, 10);
+    assert.equal(v.units.length, 6);
+    assert.equal(v.nextLevel, undefined);
+    assert.ok(v.improve(builder.id));
+    assert.equal(v.buildings.length, 0);
+    assert.deepEqual(v.products, { boards: 0, bricks: 0, tools: 0 });
+    assert.equal(v.stock.get('wood') + v.stock.get('stone'), 0);
+  } finally { v.party.dispose(); }
+});
+
+test('улучшение сохраняет строителя, оплаченный прогресс и ручную паузу при автопилоте', () => {
+  const v = setup(), restored = setup(flat, [], true), paused = setup(flat, [], true);
+  try {
+    v.stock.set('wood', 12);
+    assert.equal(v.improve(v.units[0].id), undefined);
+    until(v, () => v.center.upgrade!.progress > .25);
+    restoreGame(restored, readSave(JSON.stringify(saveGame(v, settings))), () => {});
+    const upgrade = restored.center.upgrade!;
+    assert.equal(restored.worker(upgrade), restored.units[0]);
+    assert.equal(upgrade.progress, v.center.upgrade!.progress);
+    tick(restored, 1);
+    assert.ok(upgrade.progress > v.center.upgrade!.progress);
+    restored.pause(upgrade);
+    restored.ai.setEnabled(true);
+    restoreGame(paused, readSave(JSON.stringify(saveGame(restored, settings))), () => {});
+    tick(paused, 12);
+    assert.equal(paused.center.upgrade!.progress, upgrade.progress);
+    assert.equal(paused.worker(paused.center.upgrade!), undefined);
+    assert.equal(paused.improve(paused.units[2].id), undefined);
+    assert.equal(paused.stock.get('wood'), 0);
+    paused.party.onCommand!(paused.units[2]);
+    until(paused, () => paused.center.level === 1);
+    assert.equal(paused.capacity, 6);
+  } finally { v.party.dispose(); restored.party.dispose(); paused.party.dispose(); }
+});
+
+test('прежнее сохранение оставляет ратушу, повреждённое улучшение отклоняется', () => {
+  const original = setup(), legacy = setup(flat, [], true), invalid = setup(flat, [], true);
+  try {
+    const data = saveGame(original, settings);
+    delete data.center;
+    restoreGame(legacy, data, () => {});
+    assert.equal(legacy.centerPlan.title, 'Ратуша');
+    assert.equal(legacy.nextLevel, undefined);
+    data.center = { level: 0, upgrade: { id: 0, paused: true, progress: 1 } };
+    assert.throws(() => restoreGame(invalid, data, () => {}), /улучшение/);
+  } finally { original.party.dispose(); legacy.party.dispose(); invalid.party.dispose(); }
 });
 
 test('дом и шестой житель за ровно 20 древесины, 5 камня, 10 еды из доставленного груза', () => {

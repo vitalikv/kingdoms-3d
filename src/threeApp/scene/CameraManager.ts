@@ -13,6 +13,8 @@ interface CameraTerrain {
   env: Pick<Environment, 'size' | 'start' | 'startX' | 'hall'> & Partial<Pick<Environment, 'step'>>;
   at: HeightSampler;
   placement?: HallPlacement | SitePlacement;
+  readonly hallSelected?: boolean;
+  readonly village?: { center: { level: number } };
 }
 
 const { clamp, lerp, degToRad } = T.MathUtils;
@@ -114,9 +116,11 @@ export class CameraManager extends ContextSingleton {
       this.yaw = this.hall.yaw + .49;
       // На телефоне оставляем над флагом место для трёх рядов счётчиков.
       const { width, height } = this.viewport;
-      const portraitDistance = width < 540 && height > 540 ? 19.8 / (1 - 2 * 164 / height) : 0;
+      const tall = world.hallSelected && (world.village?.center.level ?? 0) >= 4;
+      const portraitDistance = width < 540 && height > 540 ?
+        (tall ? 24 / (1 - 366 / height) : 19.8 / (1 - 328 / height)) : 0;
       if (portraitDistance) this.yaw = Math.atan2(x - this.hall.x, z - this.hall.z);
-      this.distance = Math.max(26.5, 15 / camera.aspect, portraitDistance);
+      this.distance = Math.max(world.hallSelected ? 31 : 26.5, 15 / camera.aspect, portraitDistance);
     }
     if (playing) return;
 
@@ -174,7 +178,10 @@ export class CameraManager extends ContextSingleton {
       // плане и вне поляны сохраняем обычную высоту фокуса у земли.
       const framing = unitSelected ? 0
         : (1 - smooth(5, 18, Math.hypot(focus.x - this.hall.x, focus.z - this.hall.z))) * smooth(8, 24, distance);
-      focus.y = Math.max(0.2, world.at(focus.x, focus.z)) + 0.95 + 4.5 * framing;
+      // Карточка улучшения занимает низ экрана. Оставляем видимым строителя у входа.
+      const low = w < 540 && h > 540 ? 3.2 : 1.25;
+      const lift = world.hallSelected ? lerp(low, 4.5, smooth(3, 5, world.village?.center.level ?? 0)) : 4.5;
+      focus.y = Math.max(0.2, world.at(focus.x, focus.z)) + 0.95 + lift * framing;
     }
     camera.clearViewOffset();
     if (!this.playing) {

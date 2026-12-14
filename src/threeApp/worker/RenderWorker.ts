@@ -240,7 +240,7 @@ class RenderWorker {
     let error: string | undefined;
     switch (cmd.action) {
       case 'autopilot':
-        village.ai.setEnabled(cmd.enabled);
+        village.ai.setEnabled(cmd.enabled, cmd.growth === true);
         break;
       case 'begin':
         if (!kinds.includes(cmd.kind)) return;
@@ -279,6 +279,18 @@ class RenderWorker {
         this.view.distance = Math.min(this.view.distance, 19);
         break;
       }
+      case 'center':
+        world.selectBuilding(0);
+        this.view.reset();
+        break;
+      case 'upgrade':
+        if (!world.hallSelected || cmd.level !== village.center.level || cmd.resume !== !!village.center.upgrade) return;
+        error = village.improve(cmd.builder);
+        break;
+      case 'pauseUpgrade':
+        if (world.hallSelected && cmd.level === village.center.level && village.center.upgrade)
+          village.pause(village.center.upgrade);
+        break;
       case 'invite':
         if (!world.hallSelected || cmd.population !== village.units.length) return;
         error = village.invite(cmd.role);
@@ -327,9 +339,13 @@ class RenderWorker {
       const r = v.party.residents.get(u.id)!;
       return { id: u.id, label: r.givenName + ' · ' + professions[r.profession], free: v.idle(u) };
     });
+    const { level, upgrade } = v.center;
+    const builder = upgrade && v.worker(upgrade);
     const data: VillageReport = {
       speed: this.clock.speed,
-      autopilot: { enabled: v.ai.enabled, goal: v.ai.goal,
+      center: { level, percent: upgrade && Math.floor(100 * upgrade.progress),
+        worker: builder && v.party.residents.get(builder.id)!.givenName },
+      autopilot: { enabled: v.ai.enabled, goal: v.ai.goal, growth: v.ai.growth?.report,
         completed: new Set(v.buildings.filter(b => b.progress === 1).map(b => b.site.kind)).size },
       population: v.units.length, capacity: v.capacity, idle: v.units.filter(u => v.idle(u)).length,
       builders, products: v.products, hungry: v.hungry, mealIn: Math.ceil(mealInterval - v.mealTime),
@@ -439,12 +455,16 @@ class RenderWorker {
     const party = this.world?.party;
     const selected = party?.selected;
     const source = this.world?.source ?? null;
-    const hallPlaces = this.world?.hallSelected ? townHallPlaces : undefined;
+    const village = this.world?.village;
+    const hallPlaces = this.world?.hallSelected ? village?.centerPlan.places ?? townHallPlaces : undefined;
     const work = selected ? party.gathering.info(selected.id) : undefined;
-    const assignment = selected && this.world?.village?.jobs.get(selected);
-    const task = assignment && assignment.progress < 1 ? (selected!.path.length ? 'Идёт на стройку' : 'Строит') +
-      ' · ' + plans[assignment.site.kind].title : assignment && !station(assignment.site) ?
-      'Работает · ' + plans[assignment.site.kind].title : undefined;
+    const assignment = selected && village?.jobs.get(selected);
+    let task: string | undefined;
+    if (assignment) {
+      const plan = 'site' in assignment ? plans[assignment.site.kind] : village!.nextLevel!;
+      if (assignment.progress < 1) task = (selected!.path.length ? 'Идёт на стройку' : 'Строит') + ' · ' + plan.title;
+      else if ('site' in assignment && !station(assignment.site)) task = 'Работает · ' + plan.title;
+    }
     const lastWork = this.order?.work;
     const state: OrderState =
       this.blockedTimer !== undefined && party ? party.rejection : selected?.path.length ? 'walking' : 'idle';

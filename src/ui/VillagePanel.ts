@@ -1,4 +1,4 @@
-import { builders, goods, inviteCost, kinds, plans, recipes, trades, type Cost, type Goods, type Profession } from '@/core/Buildings';
+import { builders, centerLevels, goods, inviteCost, kinds, plans, recipes, trades, type Cost, type Goods, type Profession } from '@/core/Buildings';
 import { professions, type UnitId } from '@/core/Residents';
 import { ResourceManager, type ResourceKind } from '@/core/ResourceManager';
 import type { BuildIssue } from '@/threeApp/terrain/Construction';
@@ -35,6 +35,7 @@ export class VillagePanel {
   private mapId = 0;
   private state?: VillageReport;
   private registry = false;
+  private hiring = false;
   private timer?: number;
   private builderKey = '';
   private listKey = '';
@@ -43,11 +44,28 @@ export class VillagePanel {
     this.send = command => post({ type: 'village', mapId: this.mapId, ...command });
     this.deselect = () => post({ type: 'deselect' });
     for (const role of builders) this.recruit.add(new Option(professions[role], role));
+    for (const [i, level] of centerLevels.entries()) {
+      const item = document.createElement('li');
+      item.textContent = level.title;
+      el('center-steps').append(item);
+      item.title = i ? price(level.cost) + ' · ' + level.time + ' с' : 'Основание поселения';
+    }
+    button('center-open').onclick = () => {
+      this.open(false);
+      if (this.state?.selected === 0) this.deselect();
+      else this.send({ action: 'center' });
+    };
+    button('center-toggle').onclick = () => {
+      this.hiring = !this.hiring;
+      this.refresh();
+    };
     button('build-list').onclick = () => this.open(this.menu.hidden);
     button('idle-unit').onclick = () => { this.open(false); this.send({ action: 'idle' }); };
     button('game-speed').onclick = () => this.send({ action: 'speed' });
     button('save-game').onclick = () => this.send({ action: 'save' });
-    button('autopilot').onclick = () => this.send({ action: 'autopilot', enabled: !this.state?.autopilot.enabled });
+    for (const id of ['autopilot', 'growth']) button(id).onclick = () => this.send({
+      action: 'autopilot', enabled: button(id).getAttribute('aria-pressed') !== 'true', growth: id === 'growth',
+    });
     button('blueprints').onclick = () => { this.registry = false; this.projects(); };
     button('registry').onclick = () => { this.registry = true; this.projects(); };
     button('close-projects').onclick = () => this.open(false);
@@ -100,6 +118,11 @@ export class VillagePanel {
     return k in goods ? this.state!.products[k as keyof Goods] : stock.get(k as ResourceKind);
   }
 
+  private materials(cost: Cost) {
+    return Object.entries(cost).map(([k, n]) =>
+      (k in goods ? goods[k as keyof Goods] : info[k as ResourceKind][0]) + '\u00a0' + this.amount(k) + '/' + n).join(' · ');
+  }
+
   private projects() {
     const s = this.state;
     if (!s || this.menu.hidden) return;
@@ -142,6 +165,10 @@ export class VillagePanel {
   public update(data: VillageReport) {
     this.root.hidden = false;
     const drafting = !!data.draft;
+    if (data.selected === 0 && this.state?.selected !== 0) {
+      this.hiring = data.center.level === centerLevels.length - 1;
+      this.builderKey = '';
+    }
     this.state = data;
     el('stage').classList.toggle('building', drafting);
     el('stage').classList.toggle('placing', drafting);
@@ -156,8 +183,20 @@ export class VillagePanel {
     speed.setAttribute('aria-label', speed.title);
     const ai = data.autopilot;
     const toggle = button('autopilot');
-    toggle.setAttribute('aria-pressed', String(ai.enabled));
-    toggle.title = ai.enabled ? 'Отключить автопилот и сохранить поручения' : 'Поручить жителям развитие поселения';
+    const regular = ai.enabled && !ai.growth;
+    toggle.setAttribute('aria-pressed', String(regular));
+    toggle.title = regular ? 'Отключить автопилот и сохранить поручения' : 'Автопилот · развитие до восьми жителей';
+    const growth = button('growth');
+    growth.setAttribute('aria-pressed', String(!!ai.growth));
+    growth.title = ai.growth ? 'Отключить рост и сохранить поручения' :
+      'Автопилот по спросу на работников · строительство, приглашения и торговля';
+    el('growth-status').hidden = !ai.growth;
+    if (ai.growth) {
+      el('growth-busy').textContent = String(data.population - data.idle);
+      el('growth-jobs').textContent = String(ai.growth.jobs);
+      el('growth-food').textContent = String(ai.growth.production);
+      el('growth-reason').textContent = ai.growth.reason;
+    }
     el('ai-status').hidden = !ai.enabled;
     el('ai-count').textContent = ai.completed + '/' + kinds.length;
     el('ai-goal').textContent = ai.goal;
@@ -170,6 +209,18 @@ export class VillagePanel {
   public refresh() {
     const s = this.state;
     if (!s) return;
+    const { level, percent, worker } = s.center;
+    const current = centerLevels[level], next = centerLevels.at(level + 1);
+    const upgrading = percent !== undefined;
+    const center = button('center-open');
+    center.setAttribute('aria-expanded', String(s.selected === 0));
+    el('center-name').textContent = current.title;
+    el('center-level').textContent = (level + 1) + '/' + centerLevels.length;
+    el('center-next').textContent = s.selected === 0 ? 'Свернуть' : !next ? 'Жители' : upgrading ?
+      (worker ? next.title : 'Пауза') + ' · ' + percent + '%' : 'Улучшить';
+    center.classList.toggle('ready', !!next && !upgrading && this.enough(next.cost));
+    center.title = s.selected === 0 ? 'Закрыть карточку' : next ?
+      current.title + ' → ' + next.title + ' · ' + (upgrading ? 'Материалы оплачены' : price(next.cost)) : 'Открыть ратушу';
     const house = s.buildings.find(b => b.kind === 'house');
     const food = stock.get('food');
     const goal = el('objective');
@@ -178,7 +229,7 @@ export class VillagePanel {
     if (s.population > 5) {
       goal.textContent = (s.hungry ? 'Голод · работа −25% · ' : '') + 'Питание через ' + s.mealIn + ' с · ' + s.population + ' еды';
     } else if (s.capacity > 5) {
-      goal.textContent = 'Пригласите жителя в ратуше · еда ' + Math.min(food, inviteCost) + '/' + inviteCost;
+      goal.textContent = 'Пригласите жителя в центре · еда ' + Math.min(food, inviteCost) + '/' + inviteCost;
     } else if (house) {
       goal.textContent = 'Первый дом · ' + house.percent + '% · ' + (house.worker ?? 'Нужен строитель');
     } else {
@@ -198,6 +249,9 @@ export class VillagePanel {
     trade.hidden = this.builder.hidden = this.submit.hidden = this.recruit.hidden = progress.hidden = true;
     this.submit.disabled = false;
     el('turn-site').hidden = !draft;
+    const toggle = button('center-toggle');
+    toggle.hidden = s.selected !== 0 || !!draft;
+    el('center-steps').hidden = toggle.hidden || this.hiring;
     detail.classList.remove('shortage');
     cost.textContent = '';
     const action = (label: string, command: () => VillageAction, disabled = false) => {
@@ -225,17 +279,44 @@ export class VillagePanel {
       detail.textContent = draft.issue ? issueText[draft.issue] : this.enough(plan.cost) ?
         'Место подходит · укажите строителя' : 'Место подходит · ждём материалы';
       detail.classList.toggle('shortage', !!draft.issue);
-      cost.textContent = Object.entries(plan.cost).map(([k, n]) =>
-        (k in goods ? goods[k as keyof Goods] : info[k as ResourceKind][0]) + '\u00a0' + this.amount(k) + '/' + n).join(' · ');
+      cost.textContent = this.materials(plan.cost);
       choose('draft' + draft.id);
       action('Строить', () => ({ action: 'build', draft: draft.id, revision: draft.revision,
         builder: this.builder.value as UnitId }), !!draft.issue || !this.enough(plan.cost));
+    } else if (!b && !this.hiring) {
+      title.textContent = current.title + ' · ' + (level + 1) + '/' + centerLevels.length;
+      toggle.textContent = 'Жители · ' + s.population + '/' + s.capacity;
+      Array.from(el('center-steps').children).forEach((item, index) => {
+        item.classList.toggle('done', index < level);
+        item.setAttribute('aria-current', index === level ? 'step' : 'false');
+      });
+      if (!next) {
+        detail.textContent = 'Центр полностью улучшен';
+        cost.textContent = 'Ратуша принимает грузы и даёт ' + current.places + ' жилых мест';
+      } else if (upgrading) {
+        progress.hidden = false;
+        progress.value = percent;
+        detail.textContent = next.title + ' · ' + percent + '% · ' + (worker ?? 'Приостановлено');
+        cost.textContent = 'Материалы оплачены · после улучшения +1 место';
+        if (worker) action('Приостановить', () => ({ action: 'pauseUpgrade', level }));
+        else {
+          choose('upgrade' + level);
+          action('Продолжить', () => ({ action: 'upgrade', level, resume: true, builder: this.builder.value as UnitId }));
+        }
+      } else {
+        detail.textContent = next.title + ' · ' + next.time + ' с · +1 жилое место';
+        cost.textContent = this.materials(next.cost);
+        choose('upgrade' + level);
+        action('Улучшить', () => ({ action: 'upgrade', level, resume: false, builder: this.builder.value as UnitId }),
+          !this.enough(next.cost));
+      }
     } else if (!b) {
-      title.textContent = 'Ратуша · ' + s.population + '/' + s.capacity;
+      title.textContent = current.title + ' · ' + s.population + '/' + s.capacity;
+      toggle.textContent = 'Уровни';
       const full = s.population >= s.capacity;
-      detail.textContent = full ? 'Все места заняты. Постройте жилой дом.' :
+      detail.textContent = full ? (next ? 'Постройте дом или улучшите центр' : 'Все места заняты. Постройте жилой дом.') :
         food < inviteCost ? 'Для приглашения не хватает еды' : 'Выберите профессию нового жителя';
-      cost.textContent = 'Принимает груз · 5 жилых мест · приглашение за ' + inviteCost + ' еды';
+      cost.textContent = 'Мест в центре · ' + current.places + ' · приглашение за ' + inviteCost + ' еды';
       this.recruit.hidden = false;
       action('Пригласить', () => ({ action: 'invite', role: this.recruit.value as Profession, population: s.population }),
         full || food < inviteCost);

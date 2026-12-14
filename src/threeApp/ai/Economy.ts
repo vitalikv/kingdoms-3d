@@ -1,6 +1,7 @@
 import { centerLevels, inviteCost, kinds, mealInterval, plans, recipes, type BuildingKind, type Cost } from '../../core/Buildings.ts';
 import { resourceKinds, type ResourceKind } from '../../core/ResourceManager.ts';
 import type { Village } from '../units/Village.ts';
+import type { Growth } from './Growth.ts';
 
 export interface Policy {
   construction: number;
@@ -11,11 +12,16 @@ export interface Policy {
 // Выбран по результатам node tools/autopilot.ts --train на отдельных картах.
 export const standardPolicy: Policy = { construction: 3, woodcutters: 3, foodReserve: 1.5 };
 
-function add(cost: Cost, items: Cost, n = 1) {
+export function add(cost: Cost, items: Cost, n = 1) {
   for (const k of Object.keys(items) as (keyof Cost)[]) cost[k] = (cost[k] ?? 0) + items[k]! * n;
 }
 
-export function economy(v: Village, policy: Policy, traded: boolean) {
+export function foodBudget(population: number, target: number, fed: boolean, policy: Policy) {
+  const reserve = Math.ceil(policy.foodReserve * Math.max(population, target));
+  return inviteCost * Math.max(0, target - population) + (fed ? reserve : reserve * 2);
+}
+
+export function economy(v: Village, policy: Policy, traded: boolean, growth?: Growth) {
   const started = (k: BuildingKind) => v.buildings.some(b => b.site.kind === k);
   const completed = new Set(v.buildings.filter(b => b.progress === 1).map(b => b.site.kind));
   const missing = kinds.filter(k => !started(k));
@@ -33,6 +39,7 @@ export function economy(v: Village, policy: Policy, traded: boolean) {
       add(projected, recipes[b.site.kind].output);
   }
   if (!traded) add(cost, { tools: 1 });
+  if (growth) add(cost, growth.orders(v));
   const tools = (cost.tools ?? 0) - projected.tools;
   if (tools > 0) add(cost, recipes.smithy.input, Math.ceil(tools / recipes.smithy.output.tools));
   for (const recipe of [recipes.sawmill, recipes.kiln]) {
@@ -41,10 +48,10 @@ export function economy(v: Village, policy: Policy, traded: boolean) {
     if (deficit > 0) add(cost, recipe.input, Math.ceil(deficit / (recipe.output as Cost)[key]!));
   }
   const population = v.units.length;
-  const target = Math.min(8, v.capacity);
+  // В режиме роста цель уточняется по смете и числу работающих полей.
+  const target = growth ? population : Math.min(8, v.capacity);
   const fed = v.buildings.some(b => b.site.kind === 'field' && b.enabled && v.hasFarm(b) && v.worker(b)?.path.length === 0);
-  const reserve = Math.ceil(policy.foodReserve * Math.max(population, target));
-  cost.food = inviteCost * Math.max(0, target - population) + (fed ? reserve : reserve * 2);
+  cost.food = foodBudget(population, target, fed, policy);
   const cargo = Object.fromEntries(resourceKinds.map(k => [k, 0])) as Record<ResourceKind, number>;
   for (const u of v.units) {
     const load = v.party.gathering.info(u.id);

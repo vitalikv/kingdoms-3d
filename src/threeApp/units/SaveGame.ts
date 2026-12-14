@@ -88,7 +88,7 @@ export function restoreGame(v: Village, data: SaveGame, deplete: (target: PropHi
     if (!v.nextLevel || !job || job.id !== 0 || !Number.isFinite(job.progress) ||
         job.progress < 0 || job.progress >= 1 || typeof job.paused !== 'boolean')
       throw new Error('Некорректное улучшение центра');
-    v.center.upgrade = { ...job };
+    v.center.upgrade = { id: 0, progress: job.progress, paused: job.paused };
   }
   for (const [i, kind, index, left] of data.deposits) {
     const patch = env.patches[i];

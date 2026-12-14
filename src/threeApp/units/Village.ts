@@ -99,6 +99,12 @@ export class Village {
   public get capacity() {
     return this.buildings.reduce((n, b) => n + (b.progress === 1 ? plans[b.site.kind].places : 0), this.centerPlan.places);
   }
+
+  public populationState() {
+    const workingFields = this.buildings.filter(b => b.site.kind === 'field' && b.progress === 1 &&
+      b.enabled && this.hasFarm(b) && this.worker(b)?.path.length === 0).length;
+    return { population: this.units.length, capacity: this.capacity, food: this.stock.get('food'), workingFields, hungry: this.hungry };
+  }
   public get productivity() { return this.hungry ? .75 : 1; }
   public get ticking() { return this.ai.enabled || this.units.length > hallPlan.places || this.buildings.some(b => b.enabled); }
 
@@ -203,9 +209,9 @@ export class Village {
     const path = this.party.gathering.storePath(unit);
     if (!path) return 'Строитель не может подойти';
     if (!job) this.transfer(plan.cost, -1);
-    const upgrade = this.center.upgrade = job ?? { id: 0, progress: 0, paused: false };
-    upgrade.paused = false;
-    this.start(upgrade, unit, path);
+    this.center.upgrade ??= { id: 0, progress: 0, paused: false };
+    this.center.upgrade.paused = false;
+    this.start(this.center.upgrade, unit, path);
   }
 
   public pause(b: Job) {
@@ -299,7 +305,7 @@ export class Village {
     }
   }
 
-  private work(unit: Unit, b: Job, dt: number) {
+  private work(unit: Unit, b: Job, dt: number, planning: boolean) {
     const building = 'site' in b ? b : undefined;
     if (building?.progress === 1 && station(building.site)) {
       if (!this.party.gathering.busy(unit.id)) this.release(unit, true);
@@ -337,6 +343,7 @@ export class Village {
       building.cycle += dt;
       if (building.cycle >= recipe.time) {
         this.transfer(recipe.output, 1);
+        if (planning) this.ai.growth?.sell(this, building.site.kind);
         building.cycle = 0;
       }
     }
@@ -361,7 +368,7 @@ export class Village {
       this.dispatch();
     }
     for (const [unit, b] of this.jobs) {
-      this.work(unit, b, dt * this.productivity);
+      this.work(unit, b, dt * this.productivity, planning);
       changed = true;
     }
     return changed;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import { kinds, mealInterval, plans, recipes } from '../src/core/Buildings.ts';
+import { centerLevels, kinds, mealInterval, plans, recipes } from '../src/core/Buildings.ts';
 import { economy, standardPolicy } from '../src/threeApp/ai/Economy.ts';
 import { readSave, restoreGame, saveGame } from '../src/threeApp/units/SaveGame.ts';
 import type { Village } from '../src/threeApp/units/Village.ts';
@@ -20,6 +20,8 @@ test('автопилот без подсказок строит все типы,
   assert.ok(result.sixth >= result.finished.house!);
   assert.ok(result.full > 0 && result.full <= 1500);
   assert.equal(result.sequence.length, kinds.length);
+  assert.deepEqual(result.upgrades.map(u => u.title), centerLevels.slice(1).map(l => l.title));
+  assert.equal(result.full, Math.max(result.upgrades.at(-1)!.seconds, ...Object.values(result.finished)));
   assert.equal(result.missed, 0);
   assert.equal(result.seconds, result.full + 2 * mealInterval);
   assert.ok(result.harvest > 0 && result.passable && result.traded && result.success);
@@ -32,18 +34,45 @@ test('выбор проектов зависит от карты, поддерж
   assert.notDeepEqual(lake.sequence, hills.sequence);
 });
 
-test('смета включает доски для инструмента и защищает доски рынка от кузницы', () => {
+test('смета резервирует доски центра и рынка, отдельно считает инструменты для продажи и ратуши', () => {
   const v = start({ ...settings, size: 512 });
   try {
     const e = economy(v, standardPolicy, false);
-    assert.equal(e.reservedBoards, plans.smithy.cost.boards! + plans.market.cost.boards!);
-    assert.equal(e.cost.boards, e.reservedBoards + recipes.smithy.input.boards);
-    assert.equal(e.cost.wood, 228);
-    assert.equal(e.cost.clay, 12);
-    assert.equal(e.cost.stone, 66);
-    assert.equal(e.cost.ironOre, 2);
-    assert.equal(economy(v, standardPolicy, true).cost.wood, 225);
+    const upgrades = centerLevels.reduce((sum, p) => sum + (p.cost.boards ?? 0), 0);
+    assert.equal(e.reservedBoards, plans.smithy.cost.boards! + plans.market.cost.boards! + upgrades);
+    assert.equal(e.cost.boards, e.reservedBoards + 2 * recipes.smithy.input.boards);
+    assert.equal(e.cost.wood, 296);
+    assert.equal(e.cost.clay, 24);
+    assert.equal(e.cost.stone, 72);
+    assert.equal(e.cost.ironOre, 4);
+    assert.equal(e.cost.tools, 2);
+    assert.equal(economy(v, standardPolicy, true).cost.ironOre, 2);
+    v.stock.set('wood', 12);
+    assert.equal(v.improve(v.units[0].id), undefined);
+    assert.equal(economy(v, standardPolicy, false).cost.wood, e.cost.wood - 12);
+    assert.equal(economy(v, standardPolicy, false).need('wood'), 284);
   } finally { v.party.dispose(); }
+});
+
+test('после ручной постройки зимовья автопилот переходит к дому и доводит центр до ратуши', () => {
+  const v = start({ ...settings, size: 512 });
+  try {
+    v.stock.set('wood', 12);
+    assert.equal(v.improve(v.units[0].id), undefined);
+    tick(v, 15);
+    assert.equal(v.centerPlan.title, 'Зимовье');
+    v.ai.setEnabled(true);
+    for (let t = 0; t < 1500 && (v.nextLevel || v.buildings.filter(b => b.progress === 1).length < kinds.length); t++)
+      tick(v, 1);
+    assert.equal(v.centerPlan.title, 'Ратуша');
+    assert.equal(new Set(v.buildings.filter(b => b.progress === 1).map(b => b.site.kind)).size, kinds.length);
+  } finally { v.party.dispose(); }
+});
+
+test('груз жителя на постоянной работе не останавливает добычу для ратуши', () => {
+  const lake = simulate({ type: 1, size: 512, seed: 24178 }, standardPolicy, 1500, true);
+  assert.ok(lake.success);
+  assert.equal(lake.upgrades.at(-1)?.title, 'Ратуша');
 });
 
 test('ручной приказ имеет приоритет, отключение оставляет груз и поручения, макет приостанавливает решения', () => {
@@ -97,11 +126,12 @@ test('загрузка в середине стройки возобновляе
     assert.notEqual(restored.units[0].id, original.units[0].id);
     assert.deepEqual(restored.ai.save(restored.units), original.ai.save(original.units));
     for (let t = 0; t < 1400 && (restored.buildings.some(b => b.progress < 1) ||
-      restored.buildings.length < kinds.length || !restored.ai.traded); t++) {
+      restored.buildings.length < kinds.length || restored.nextLevel || !restored.ai.traded); t++) {
       tick(restored, 1);
       for (const u of restored.units) if (u.model) u.release();
     }
     assert.equal(new Set(restored.buildings.filter(b => b.progress === 1).map(b => b.site.kind)).size, kinds.length);
     assert.ok(restored.ai.traded);
+    assert.equal(restored.centerPlan.title, 'Ратуша');
   } finally { original.party.dispose(); restored.party.dispose(); }
 });

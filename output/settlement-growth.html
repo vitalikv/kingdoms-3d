@@ -1,0 +1,137 @@
+<div id="kingdoms-growth" lang="ru" class="tabular-nums">
+  <style>
+    #kingdoms-growth { display: grid; gap: var(--font-size-base); }
+    #kingdoms-growth .limit-line { display: flex; flex-wrap: wrap; gap: 0.25em 1em; justify-content: space-between; }
+  </style>
+  <h3>Рост поселения</h3>
+  <div class="viz-grid" aria-live="polite" aria-atomic="true">
+    <div class="card viz-stat">
+      <span class="text-small text-muted">Можно содержать</span>
+      <span class="viz-stat-value" data-out="supported"></span>
+      <span class="text-small" data-out="places"></span>
+    </div>
+    <div class="card viz-stat">
+      <span class="text-small text-muted">Можно пригласить</span>
+      <span class="viz-stat-value" data-out="invites"></span>
+      <span class="text-small" data-out="constraint"></span>
+    </div>
+    <div class="card viz-stat">
+      <span class="text-small text-muted">Еда после приглашений</span>
+      <span class="viz-stat-value" data-out="stock"></span>
+      <span class="text-small" data-out="meal"></span>
+    </div>
+  </div>
+  <div>
+    <div class="limit-line">
+      <span data-out="people"></span>
+      <span class="text-muted" data-out="harvest"></span>
+    </div>
+    <div class="progress" role="progressbar" aria-label="Доля жилых мест после приглашений" aria-valuemin="0">
+      <div class="progress-bar"></div>
+    </div>
+  </div>
+  <div class="viz-controls">
+    <label class="form-label">
+      <span>Центр поселения</span>
+      <select class="form-select" name="center">
+        <option value="5">Лагерь · 5 мест</option>
+        <option value="6">Зимовье · 6 мест</option>
+        <option value="7">Дом старосты · 7 мест</option>
+        <option value="8">Усадьба · 8 мест</option>
+        <option value="9">Дом совета · 9 мест</option>
+        <option value="10" selected>Ратуша · 10 мест</option>
+      </select>
+    </label>
+    <label class="form-label">
+      <span>Жилые дома</span><span data-out="houses"></span>
+      <input class="form-range" type="range" name="houses" min="0" max="30" value="7">
+    </label>
+    <label class="form-label">
+      <span>Жителей сейчас</span><span data-out="population"></span>
+      <input class="form-range" type="range" name="population" min="5" max="100" value="24">
+    </label>
+    <label class="form-label">
+      <span>Запас еды</span><span data-out="food"></span>
+      <input class="form-range" type="range" name="food" min="0" max="400" value="90">
+    </label>
+    <label class="form-label">
+      <span>Работающие поля</span><span data-out="fields"></span>
+      <input class="form-range" type="range" name="fields" min="0" max="5" value="2">
+    </label>
+    <label class="form-label">
+      <span>Доля урожая в плане</span><span data-out="percent"></span>
+      <input class="form-range" type="range" name="percent" min="0" max="100" step="5" value="80">
+    </label>
+  </div>
+  <div class="viz-row">
+    <label class="form-check">
+      <input class="form-check-input" type="checkbox" name="blocked">
+      <span class="form-check-label">Крыльцо занято</span>
+    </label>
+    <label class="form-check">
+      <input class="form-check-input" type="checkbox" name="hungry">
+      <span class="form-check-label">Голод</span>
+    </label>
+  </div>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('kingdoms-growth');
+  const inputs = Array.from(root.querySelectorAll('input, select'));
+  const labels = Object.fromEntries(Array.from(root.querySelectorAll('[data-out]'), el => [el.dataset.out, el]));
+  const occupancy = root.querySelector('.progress');
+  const bar = root.querySelector('.progress-bar');
+  const read = () => Object.fromEntries(inputs.map(el => [el.name, el.type === 'checkbox' ? el.checked : Number(el.value)]));
+  const defaults = read();
+  function draw() {
+    const state = read();
+    const { center, houses, population, fields, food, percent, blocked, hungry } = state;
+    for (const el of inputs) {
+      if (el.type === 'range') labels[el.name].textContent = state[el.name] + (el.name === 'percent' ? ' %' : '');
+    }
+    const capacity = center + houses * 3;
+    const production = Math.floor(fields * 30 * percent / 100);
+    const fed = Math.max(5, production);
+    const supported = Math.min(capacity, fed);
+    const budget = Math.floor((food - population) / 11);
+    const add = blocked || hungry ? 0 : Math.max(0, Math.min(budget, supported - population));
+    const total = population + add;
+    const reason = hungry ? 'Голод' : blocked ? 'Крыльцо занято' :
+      capacity <= population ? 'Нет свободного жилья' : fed <= population ? 'Нужен больший урожай' :
+      budget < supported - population ? 'Предел по запасу еды' :
+      capacity <= fed ? 'Предел по жилью' : 'Предел по урожаю';
+    labels.supported.textContent = supported;
+    labels.places.textContent = 'Жилых мест · ' + capacity;
+    labels.invites.textContent = add;
+    labels.constraint.textContent = reason;
+    labels.stock.textContent = food - 10 * add;
+    labels.meal.textContent = 'На питание · ' + (total > 5 ? total : 0);
+    labels.people.textContent = 'Жители · ' + population + ' → ' + total;
+    labels.harvest.textContent = 'Урожай · ' + production + ' еды за 120 с';
+    occupancy.setAttribute('aria-valuemax', capacity);
+    occupancy.setAttribute('aria-valuenow', Math.min(total, capacity));
+    occupancy.setAttribute('aria-valuetext', total + ' жителей на ' + capacity + ' мест');
+    bar.style.width = Math.min(100, 100 * total / capacity) + '%';
+  }
+  function restore(saved) {
+    const state = saved?.modelContent;
+    for (const el of inputs) {
+      const value = state?.[el.name];
+      if (el.type === 'checkbox') el.checked = typeof value === 'boolean' ? value : defaults[el.name];
+      else if (el.type === 'range') el.value = Number.isFinite(value) && value >= +el.min && value <= +el.max ? value : defaults[el.name];
+      else el.value = Number.isInteger(value) && value >= 5 && value <= 10 ? value : defaults[el.name];
+    }
+    draw();
+  }
+  root.addEventListener('input', draw);
+  root.addEventListener('change', () => {
+    draw();
+    window.openai?.setWidgetState?.({ modelContent: read(), privateContent: null }).catch(() => {});
+  });
+  window.addEventListener('openai:set_globals', event => {
+    const globals = event.detail?.globals;
+    if (globals && 'widgetState' in globals) restore(globals.widgetState);
+  });
+  restore(window.openai?.widgetState);
+})();
+</script>

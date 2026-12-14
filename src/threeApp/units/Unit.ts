@@ -12,7 +12,8 @@ export interface UnitScene {
   castShadow: boolean;
 }
 
-const speed = 1.65, stride = 1.26;
+export const walkSpeed = 1.65;
+const stride = 1.26;
 
 /** Положение и фаза шага живут весь срок маршрута, в том числе без скелета Three.js. */
 export class Unit {
@@ -104,7 +105,7 @@ export class Unit {
       const angle = Math.atan2(dx, dz) - this.yaw;
       const turn = Math.atan2(Math.sin(angle), Math.cos(angle));
       this.yaw += T.MathUtils.clamp(turn, -dt * 10, dt * 10);
-      step = Math.min(length, speed * speedFactor * dt * Math.max(0, Math.cos(turn)));
+      step = Math.min(length, walkSpeed * speedFactor * dt * Math.max(0, Math.cos(turn)));
       if (step >= length) {
         p.x = path[0].x;
         p.z = path[0].z;
