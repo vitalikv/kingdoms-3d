@@ -41,6 +41,7 @@ export function simulate(settings: MapSettings, policy = standardPolicy, limit =
   const { x, z, yaw } = v.env.hall!;
   const finished: Partial<Record<BuildingKind, number>> = {};
   const sequence: BuildingKind[] = [];
+  const upgrades: { title: string; seconds: number }[] = [];
   let seconds = 0, last = '', stalled = 0, longestStall = 0, full = 0, missed = 0, after = 0;
   let harvest = 0, sixth = 0;
   v.ai.policy = policy;
@@ -64,8 +65,9 @@ export function simulate(settings: MapSettings, policy = standardPolicy, limit =
           sequence.push(b.site.kind);
         }
       }
-      if (!full && sequence.length === kinds.length) full = seconds;
-      const state = [v.units.length, v.buildings.length, sequence.length,
+      if (v.center.level > upgrades.length) upgrades.push({ title: v.centerPlan.title, seconds });
+      if (!full && !v.nextLevel && sequence.length === kinds.length) full = seconds;
+      const state = [v.units.length, v.buildings.length, sequence.length, v.center.level,
         ...resourceKinds.map(k => v.stock.get(k)), ...Object.values(v.products)].join('/');
       stalled = last === state ? stalled + 1 : 0;
       if (!full) longestStall = Math.max(longestStall, stalled);
@@ -75,7 +77,7 @@ export function simulate(settings: MapSettings, policy = standardPolicy, limit =
     const passable = !!bridge && !!findPath(v.env, hallPoint(bridge, 0, -bridge.depth / 2),
       hallPoint(bridge, 0, bridge.depth / 2));
     return {
-      ...settings, hall: { x, z, yaw }, seconds, finished, sequence, sixth, full, population: v.units.length,
+      ...settings, hall: { x, z, yaw }, seconds, finished, sequence, upgrades, sixth, full, population: v.units.length,
       missed, longestStall, passable, harvest, traded: v.ai.traded, hungryAfter: after,
       success: !!full && !!sixth && passable && !!harvest && !after && v.ai.traded,
       missing: kinds.filter(k => !finished[k]), reason: full ? undefined : 'Лимит времени · ' + v.ai.goal,

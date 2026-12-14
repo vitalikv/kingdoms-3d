@@ -1,4 +1,4 @@
-import { kinds, type Goods } from '../../core/Buildings.ts';
+import { centerLevels, kinds, type Goods } from '../../core/Buildings.ts';
 import { SIZES, TYPES, type MapSettings } from '../../core/MapSettings.ts';
 import { resourceKinds, type ResourceKind } from '../../core/ResourceManager.ts';
 import type { ResidentSeed } from '../../core/Residents.ts';
@@ -9,7 +9,7 @@ import { walkableGrid } from '../terrain/Navigation.ts';
 import type { PropHit } from '../interaction/PropPicking.ts';
 import type { WorkSave } from './Gathering.ts';
 import type { UnitName } from './Roster.ts';
-import type { Village } from './Village.ts';
+import type { CenterState, Village } from './Village.ts';
 import type { AIState } from '../ai/SettlementAI.ts';
 import type { GameSpeed } from '../worker/GameClock.ts';
 
@@ -17,6 +17,7 @@ export interface SaveGame {
   version: 1;
   ai?: AIState;
   speed?: GameSpeed;
+  center?: CenterState;
   settings: MapSettings;
   hall: PointXZ & { yaw: number };
   deposits: [number, PropKind, number, number][];
@@ -70,13 +71,25 @@ export function saveGame(v: Village, settings: MapSettings, speed: GameSpeed = 1
   const stock = Object.fromEntries(resourceKinds.map(k => [k, v.stock.get(k)]));
   return structuredClone({
     version: 1, settings, speed, hall: { x, z, yaw }, deposits, stock, residents, ai: v.ai.save(v.units),
-    products: v.products, buildings: v.buildings, mealTime: v.mealTime, hungry: v.hungry,
+    center: v.center, products: v.products, buildings: v.buildings, mealTime: v.mealTime, hungry: v.hungry,
   });
 }
 
 export function restoreGame(v: Village, data: SaveGame, deplete: (target: PropHit) => void) {
   const { env, at, party } = v;
-  if (!env.hall || v.units.length) throw new Error('Требуется новая карта с ратушей');
+  if (!env.hall || v.units.length) throw new Error('Требуется новая карта с центром поселения');
+  // В старом формате центр сразу был готовой ратушей.
+  const center = data.center === undefined ? { level: centerLevels.length - 1 } : data.center;
+  if (!center || !Number.isInteger(center.level) || !centerLevels[center.level])
+    throw new Error('Некорректный уровень центра');
+  v.center.level = center.level;
+  if (center.upgrade !== undefined) {
+    const job = center.upgrade;
+    if (!v.nextLevel || !job || job.id !== 0 || !Number.isFinite(job.progress) ||
+        job.progress < 0 || job.progress >= 1 || typeof job.paused !== 'boolean')
+      throw new Error('Некорректное улучшение центра');
+    v.center.upgrade = { ...job };
+  }
   for (const [i, kind, index, left] of data.deposits) {
     const patch = env.patches[i];
     if (!patch?.remaining[kind]?.[index] || !Number.isInteger(left) || left < 0 || left > patch.remaining[kind][index])
@@ -108,9 +121,10 @@ export function restoreGame(v: Village, data: SaveGame, deplete: (target: PropHi
     unit.phase = r.phase;
     party.gathering.restore(unit, r.work);
     if (r.stopped) v.stopped.add(unit);
-    if (r.building) {
-      const job = v.buildings[r.building - 1];
-      if (!job) throw new Error('Рабочее место отсутствует');
+    if (r.building !== undefined) {
+      const job = r.building === 0 ? v.center.upgrade : v.buildings[r.building - 1];
+      if (!job || v.worker(job) || job.paused || (r.building === 0 && !v.builder(unit)))
+        throw new Error('Некорректное назначение работника');
       v.jobs.set(unit, job);
     }
     unit.sync();

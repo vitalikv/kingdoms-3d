@@ -199,13 +199,13 @@ export class Gathering {
     this.jobs.set(unit.id, { unit, target, stage: 'approach', progress: 0, rate });
   }
 
-  public deliver(unit: Unit, target?: PropHit): boolean {
+  public storePath(unit: Unit, includeWarehouses = false) {
     const { hall } = this.env;
-    if (!hall) return false;
+    if (!hall) return;
     const route = this.route(unit);
-    // Сравниваем длины реальных маршрутов. Ручной приказ к ратуше всегда ведёт к её крыльцу.
+    // При ручной разгрузке и улучшении нужен свободный подход именно к центру.
     let best: PointXZ[] | undefined, shortest = Infinity;
-    for (const store of [hall, ...(target ? this.stores?.() ?? [] : [])]) {
+    for (const store of [hall, ...(includeWarehouses ? this.stores?.() ?? [] : [])]) {
       slots: for (const row of [0, .85]) {
         for (const side of [0, -.85, .85, -1.7, 1.7]) {
           const path = route(hallPoint({ ...store.entrance, yaw: store.yaw }, side, row));
@@ -220,6 +220,11 @@ export class Gathering {
         }
       }
     }
+    return best;
+  }
+
+  public deliver(unit: Unit, target?: PropHit): boolean {
+    const best = this.storePath(unit, !!target);
     if (!best) return false;
     this.interrupt(unit);
     unit.path = best;

@@ -17,6 +17,7 @@ export interface AIState {
 
 const sale = trades.findIndex(t => t.input.tools && t.output.gold);
 const purchase = trades.findIndex(t => t.input.gold && t.output.food);
+const stone = trades.findIndex(t => t.input.gold && t.output.stone);
 
 export class SettlementAI {
   public enabled = false;
@@ -66,7 +67,7 @@ export class SettlementAI {
     switch (b.site.kind) {
       case 'sawmill': return e.projected.boards < (e.cost.boards ?? 0);
       case 'kiln': return e.projected.bricks < (e.cost.bricks ?? 0);
-      case 'smithy': return !this.traded && !e.projected.tools &&
+      case 'smithy': return e.projected.tools < (e.cost.tools ?? 0) &&
         e.projected.boards >= e.reservedBoards + recipes.smithy.input.boards;
       case 'lodge': return e.need('wood') > 0;
       case 'quarry': return e.need('stone') > 0;
@@ -103,8 +104,16 @@ export class SettlementAI {
     const unfinished = sites.find(b => !b.paused && !v.worker(b));
     if (unfinished && workers.some(u => !v.resume(unfinished, u)))
       return 'Продолжаем · ' + plans[unfinished.site.kind].title;
-    if (!workers.length || sites.filter(b => v.worker(b)).length >= this.policy.construction) return;
+    const upgrade = v.center.upgrade;
+    const improving = upgrade && v.worker(upgrade);
+    if (!workers.length || sites.filter(b => v.worker(b)).length + (improving ? 1 : 0) >= this.policy.construction) return;
     const blocked = !!this.supply.blocked;
+    const next = v.nextLevel;
+    if (next && !improving && !upgrade?.paused && (upgrade ||
+        (e.completed.has('house') && e.completed.has('field') && !e.urgent && v.available(next.cost) &&
+         !(blocked && e.missing.includes('bridge') && this.sites.crossing))) &&
+        workers.some(u => !v.improve(u.id)))
+      return 'Улучшаем центр · ' + next.title;
     const candidates = e.missing.filter(k => !this.retry.has(k) && (k !== 'bridge' || this.sites.crossing) &&
       priority(k, e, blocked) && v.available(plans[k].cost));
     candidates.sort((a, b) => priority(b, e, blocked) - priority(a, e, blocked));
@@ -133,7 +142,9 @@ export class SettlementAI {
     if (active) return 'Строим · ' + plans[active.site.kind].title;
     const paused = v.buildings.find(b => b.paused && b.progress < 1);
     if (paused) return 'На паузе · ' + plans[paused.site.kind].title;
-    if (e.completed.size === kinds.length && !e.urgent)
+    const next = v.nextLevel;
+    if (next && v.center.upgrade) return (v.center.upgrade.paused ? 'На паузе · ' : 'Строим · ') + next.title;
+    if (e.completed.size === kinds.length && !next && !e.urgent)
       return this.traded ? 'Все проекты готовы · хозяйство работает' :
         this.supply.obstacle || 'Все проекты готовы · готовим обмен';
     if (e.urgent) return 'Пополняем запасы еды';
@@ -143,6 +154,7 @@ export class SettlementAI {
       return this.sites.surveyed ? 'Подходящей переправы пока нет' : 'Ищем место для моста';
     if (e.need('wood') > 0 || e.need('stone') > 0) return 'Заготавливаем материалы';
     if (e.missing.includes('smithy') || e.missing.includes('market')) return 'Готовим доски и кирпичи';
+    if (next) return 'Копим на улучшение · ' + next.title;
     return 'Подбираем площадку и строителя';
   }
 
@@ -163,11 +175,14 @@ export class SettlementAI {
     }
     if (market && e.urgent && v.available(trades[purchase].input) && !v.trade(market, purchase))
       note = 'Покупаем еду на рынке';
+    else if (market && this.traded && e.fed && !e.urgent && e.need('stone') > 0 &&
+        v.available(trades[stone].input) && !v.trade(market, stone))
+      note = 'Покупаем камень на рынке';
     const arrival = this.invite(v, e);
     const construction = this.construct(v, e);
     this.supply.update(v, e, this.policy);
     this.goal = construction ?? note ?? arrival ?? this.status(v, e);
-    const progress = [v.units.length, v.buildings.length, e.completed.size, v.stock.get('wood'),
+    const progress = [v.units.length, v.buildings.length, e.completed.size, v.center.level, v.stock.get('wood'),
       v.stock.get('stone'), v.stock.get('clay'), v.products.boards, v.products.bricks].join('/');
     this.waiting = progress === this.lastProgress ? this.waiting + this.timer : 0;
     this.lastProgress = progress;

@@ -1,4 +1,4 @@
-import { inviteCost, kinds, mealInterval, plans, recipes, type BuildingKind, type Cost } from '../../core/Buildings.ts';
+import { centerLevels, inviteCost, kinds, mealInterval, plans, recipes, type BuildingKind, type Cost } from '../../core/Buildings.ts';
 import { resourceKinds, type ResourceKind } from '../../core/ResourceManager.ts';
 import type { Village } from '../units/Village.ts';
 
@@ -21,6 +21,9 @@ export function economy(v: Village, policy: Policy, traded: boolean) {
   const missing = kinds.filter(k => !started(k));
   const cost: Cost = {};
   for (const k of missing) add(cost, plans[k].cost);
+  // Начатое улучшение оплачено целиком, даже если строитель сменил поручение.
+  const first = v.center.level + (v.center.upgrade ? 2 : 1);
+  for (let i = first; i < centerLevels.length; i++) add(cost, centerLevels[i].cost);
   const reservedBoards = cost.boards ?? 0;
 
   // Оплаченные партии уже содержат сырьё. Учитываем их выпуск ровно один раз.
@@ -29,7 +32,9 @@ export function economy(v: Village, policy: Policy, traded: boolean) {
     if (b.cycle && (b.site.kind === 'kiln' || b.site.kind === 'sawmill' || b.site.kind === 'smithy'))
       add(projected, recipes[b.site.kind].output);
   }
-  if (!traded && !projected.tools) add(cost, recipes.smithy.input);
+  if (!traded) add(cost, { tools: 1 });
+  const tools = (cost.tools ?? 0) - projected.tools;
+  if (tools > 0) add(cost, recipes.smithy.input, Math.ceil(tools / recipes.smithy.output.tools));
   for (const recipe of [recipes.sawmill, recipes.kiln]) {
     const key = 'boards' in recipe.output ? 'boards' : 'bricks';
     const deficit = (cost[key] ?? 0) - projected[key];
@@ -43,7 +48,8 @@ export function economy(v: Village, policy: Policy, traded: boolean) {
   const cargo = Object.fromEntries(resourceKinds.map(k => [k, 0])) as Record<ResourceKind, number>;
   for (const u of v.units) {
     const load = v.party.gathering.info(u.id);
-    if (load.resource) cargo[load.resource] += load.amount;
+    // Сменивший поручение житель может носить груз до конца работы на поле.
+    if (load.resource && v.party.gathering.busy(u.id)) cargo[load.resource] += load.amount;
   }
   const need = (k: ResourceKind) => (cost[k] ?? 0) - v.stock.get(k) - cargo[k];
   const urgent = population > 5 && (v.hungry || (v.stock.get('food') < population && mealInterval - v.mealTime < 45));

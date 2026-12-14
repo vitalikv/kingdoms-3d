@@ -153,8 +153,9 @@ def generate():
             face([(x, y, .054), (x+.5, y, .054), (x+.5, y+.25, .054), (x, y+.25, .054)],
                  ('rubble', 'f0d7b6'), coords=[(i/4, j/32), ((i+1)/4, j/32), ((i+1)/4, (j+1)/32), (i/4, (j+1)/32)])
     part('road')
+    centers.generate()
     for i, obj in enumerate(bpy.context.scene.objects):
-        obj.location = ((i%4-1.5)*7, (i//4-1.5)*11, 0)
+        obj.location = ((i%4-1.5)*10, (i//4-2)*11, 0)
     bpy.ops.wm.save_as_mainfile(filepath=str(source), compress=True)
 
 
@@ -163,6 +164,7 @@ if '--export-only' in sys.argv:
 else:
     from building_parts import (V, X, Y, Z, face, box, beam, roof, part, OAK, TIMBER, EDGE,
                                 ROCK, TILE, WHITE, IRON, GILT)
+    import centers
     generate()
 
 # The game reuses the loaded town hall atlas. Only UVs and vertex colours are needed.

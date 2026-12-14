@@ -1,4 +1,4 @@
-import { builders, goods, hallPlan, inviteCost, mealInterval, plans, recipes, trades,
+import { builders, centerLevels, goods, hallPlan, inviteCost, mealInterval, plans, recipes, trades,
   type Cost, type Goods, type Profession } from '../../core/Buildings.ts';
 import { resourceKinds, type ResourceKind } from '../../core/ResourceManager.ts';
 import type { UnitId } from '../../core/Residents.ts';
@@ -31,6 +31,19 @@ export function station(site: Site) {
   return site.kind === 'lodge' || site.kind === 'quarry';
 }
 
+interface Upgrade {
+  id: 0;
+  progress: number;
+  paused: boolean;
+}
+
+export interface CenterState {
+  level: number;
+  upgrade?: Upgrade;
+}
+
+type Job = Building | Upgrade;
+
 export class Village {
   public readonly env: Terrain;
   public readonly ai = new SettlementAI();
@@ -38,7 +51,8 @@ export class Village {
   public readonly at: HeightSampler;
   public readonly buildings: Building[] = [];
   public readonly products: Goods = { boards: 0, bricks: 0, tools: 0 };
-  public readonly jobs = new Map<Unit, Building>();
+  public readonly center: CenterState = { level: 0 };
+  public readonly jobs = new Map<Unit, Job>();
   public readonly stopped = new Set<Unit>();
   public mealTime = 0;
   public hungry = false;
@@ -71,7 +85,7 @@ export class Village {
     party.gathering.endTrip = (u, hit) => this.ai.endTrip(u, hit, this.jobs.has(u));
     party.gathering.autoTarget = (unit, hit) => {
       const b = this.jobs.get(unit);
-      if (!b || !station(b.site)) return true;
+      if (!b || !('site' in b) || !station(b.site)) return true;
       const data = hit.patch[hit.kind], i = hit.index * 6;
       return distance(b.site, { x: data[i], z: data[i + 2] }) <= 40;
     };
@@ -80,8 +94,10 @@ export class Village {
 
   public get units() { return this.party.units; }
   public get stock() { return this.party.gathering.stock; }
+  public get centerPlan() { return centerLevels[this.center.level]; }
+  public get nextLevel() { return centerLevels.at(this.center.level + 1); }
   public get capacity() {
-    return this.buildings.reduce((n, b) => n + (b.progress === 1 ? plans[b.site.kind].places : 0), hallPlan.places);
+    return this.buildings.reduce((n, b) => n + (b.progress === 1 ? plans[b.site.kind].places : 0), this.centerPlan.places);
   }
   public get productivity() { return this.hungry ? .75 : 1; }
   public get ticking() { return this.ai.enabled || this.units.length > hallPlan.places || this.buildings.some(b => b.enabled); }
@@ -135,7 +151,7 @@ export class Village {
     return 'У крыльца нет места для нового жителя';
   }
 
-  public worker(b: Building) {
+  public worker(b: Job) {
     for (const [unit, job] of this.jobs) if (b === job) return unit;
   }
   public idle(unit: Unit) {
@@ -155,13 +171,13 @@ export class Village {
   private release(unit: Unit, done = false) {
     this.ai.release(unit);
     const b = this.jobs.get(unit);
-    if (b && !station(b.site) && unit.work) unit.setWork(this.party.residents.get(unit.id)!);
+    if (b && (!('site' in b) || !station(b.site)) && unit.work) unit.setWork(this.party.residents.get(unit.id)!);
     this.jobs.delete(unit);
     if (done) this.stopped.add(unit);
     else this.stopped.delete(unit);
   }
 
-  private start(b: Building, unit: Unit, path: PointXZ[]) {
+  private start(b: Job, unit: Unit, path: PointXZ[]) {
     this.release(unit);
     this.party.gathering.interrupt(unit);
     unit.path = path;
@@ -176,14 +192,30 @@ export class Village {
     this.start(b, unit, path);
   }
 
-  public pause(b: Building) {
+  public improve(id: UnitId) {
+    const plan = this.nextLevel;
+    if (!plan) return 'Достигнут последний уровень';
+    const job = this.center.upgrade;
+    if (job && this.worker(job)) return 'Улучшение уже идёт';
+    const unit = this.units.find(u => u.id === id);
+    if (!unit || !this.builder(unit)) return 'Укажите строителя';
+    if (!job && !this.available(plan.cost)) return 'Не хватает материалов';
+    const path = this.party.gathering.storePath(unit);
+    if (!path) return 'Строитель не может подойти';
+    if (!job) this.transfer(plan.cost, -1);
+    const upgrade = this.center.upgrade = job ?? { id: 0, progress: 0, paused: false };
+    upgrade.paused = false;
+    this.start(upgrade, unit, path);
+  }
+
+  public pause(b: Job) {
     const u = this.worker(b);
     if (u) {
       this.release(u, true);
       this.party.gathering.interrupt(u);
       u.path = [];
     }
-    b.enabled = false;
+    if ('site' in b) b.enabled = false;
     if (b.progress < 1) b.paused = true;
   }
 
@@ -267,37 +299,45 @@ export class Village {
     }
   }
 
-  private work(unit: Unit, b: Building, dt: number) {
-    const { site } = b;
-    if (b.progress === 1 && station(site)) {
+  private work(unit: Unit, b: Job, dt: number) {
+    const building = 'site' in b ? b : undefined;
+    if (building?.progress === 1 && station(building.site)) {
       if (!this.party.gathering.busy(unit.id)) this.release(unit, true);
       return;
     }
     if (unit.path.length) return;
-    const recipe = recipeFor(site);
-    if (b.progress === 1 && (!recipe || !b.cycle && (!this.available(recipe.input) || !this.ai.permits(b)))) {
+    const site = building?.site ?? this.env.hall!;
+    const recipe = building && recipeFor(building.site);
+    if (building?.progress === 1 && (!recipe || !building.cycle && (!this.available(recipe.input) || !this.ai.permits(building)))) {
       this.release(unit, true);
       return;
     }
     if (!unit.work) {
       unit.yaw = Math.atan2(site.x - unit.position.x, site.z - unit.position.z);
-      unit.setWork(this.party.residents.get(unit.id)!, b.progress === 1 && site.kind === 'field' ? 'food' : 'stone');
+      unit.setWork(this.party.residents.get(unit.id)!, building?.progress === 1 && building.site.kind === 'field' ? 'food' : 'stone');
     }
-    unit.workPhase = (b.progress < 1 ? b.progress * plans[site.kind].time : b.cycle) % 1;
     if (b.progress < 1) {
-      b.progress = Math.min(1, b.progress + dt / plans[site.kind].time);
+      const time = building ? plans[building.site.kind].time : this.nextLevel!.time;
+      unit.workPhase = b.progress * time % 1;
+      b.progress = Math.min(1, b.progress + dt / time);
       if (b.progress < 1) return;
       this.release(unit, true);
-      markBuilding(this.env, site, true);
-      b.enabled = !!recipe || station(site);
+      if (!building) {
+        this.center.level++;
+        this.center.upgrade = undefined;
+        return;
+      }
+      markBuilding(this.env, building.site, true);
+      building.enabled = !!recipe || station(building.site);
       this.dispatchTime = 0;
-    } else if (recipe) {
+    } else if (building && recipe) {
       // Сырьё резервируется один раз на всю партию, даже при смене исполнителя.
-      if (!b.cycle) this.transfer(recipe.input, -1);
-      b.cycle += dt;
-      if (b.cycle >= recipe.time) {
+      unit.workPhase = building.cycle % 1;
+      if (!building.cycle) this.transfer(recipe.input, -1);
+      building.cycle += dt;
+      if (building.cycle >= recipe.time) {
         this.transfer(recipe.output, 1);
-        b.cycle = 0;
+        building.cycle = 0;
       }
     }
   }

@@ -52,6 +52,20 @@ export const plans = {
 };
 export type BuildingKind = keyof typeof plans;
 export const kinds = Object.keys(plans) as BuildingKind[];
-export const hallPlan = plan('Ратуша', 'Принимает груз и новых жителей', {}, 0, 5, 8, 6);
+
+// Один участок и вход на всех стадиях. Цена относится к переходу на этот уровень.
+function center(model: string, title: string, places: number, cost: Cost, time: number) {
+  return { model, title, places, cost, time };
+}
+
+export const centerLevels = [
+  center('camp', 'Лагерь', 5, {}, 0),
+  center('winterLodge', 'Зимовье', 6, { wood: 12 }, 8),
+  center('elderHouse', 'Дом старосты', 7, { wood: 16, stone: 2 }, 12),
+  center('manor', 'Усадьба', 8, { boards: 6, stone: 4 }, 16),
+  center('council', 'Дом совета', 9, { boards: 8, bricks: 6 }, 22),
+  center('TownHall', 'Ратуша', 10, { boards: 10, bricks: 6, tools: 1 }, 28),
+];
+export const hallPlan = { width: 8, depth: 6, places: centerLevels[0].places };
 export const inviteCost = 10;
 export const mealInterval = 120;
