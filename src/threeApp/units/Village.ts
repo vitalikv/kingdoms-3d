@@ -14,6 +14,8 @@ import { hallPoint } from '../terrain/TownHall.ts';
 import type { Party, Unit } from './Party.ts';
 import { approach } from './Gathering.ts';
 import { roster } from './Roster.ts';
+import { SettlementAI } from '../ai/SettlementAI.ts';
+import { byYield } from '../ai/Supply.ts';
 
 const recruits = { woodcutter: 'Woodcutter', farmer: 'Farmer', miner: 'Miner' } as const;
 const names = {
@@ -31,6 +33,7 @@ export function station(site: Site) {
 
 export class Village {
   public readonly env: Terrain;
+  public readonly ai = new SettlementAI();
   public readonly party: Party;
   public readonly at: HeightSampler;
   public readonly buildings: Building[] = [];
@@ -65,6 +68,7 @@ export class Village {
       return bridge ? deckHeight(bridge.site, { x, z }, at) : at(x, z);
     };
     party.gathering.stores = () => this.buildings.filter(b => b.progress === 1 && b.site.kind === 'warehouse').map(b => b.site);
+    party.gathering.endTrip = (u, hit) => this.ai.endTrip(u, hit, this.jobs.has(u));
     party.gathering.autoTarget = (unit, hit) => {
       const b = this.jobs.get(unit);
       if (!b || !station(b.site)) return true;
@@ -80,7 +84,7 @@ export class Village {
     return this.buildings.reduce((n, b) => n + (b.progress === 1 ? plans[b.site.kind].places : 0), hallPlan.places);
   }
   public get productivity() { return this.hungry ? .75 : 1; }
-  public get ticking() { return this.units.length > hallPlan.places || this.buildings.some(b => b.enabled); }
+  public get ticking() { return this.ai.enabled || this.units.length > hallPlan.places || this.buildings.some(b => b.enabled); }
 
   public available(cost: Cost) {
     return stockKeys.every(k => (cost[k] ?? 0) <= (k in goods ? this.products[k as keyof Goods] : this.stock.get(k as ResourceKind)));
@@ -149,6 +153,7 @@ export class Village {
   }
 
   private release(unit: Unit, done = false) {
+    this.ai.release(unit);
     const b = this.jobs.get(unit);
     if (b && !station(b.site) && unit.work) unit.setWork(this.party.residents.get(unit.id)!);
     this.jobs.delete(unit);
@@ -167,6 +172,7 @@ export class Village {
     if (b.progress === 1 || this.worker(b) || !this.builder(unit)) return 'Выберите строителя для свободной стройки';
     const path = findPath(this.env, unit.position, b.site.entrance);
     if (!path) return 'Строитель не может подойти';
+    b.paused = false;
     this.start(b, unit, path);
   }
 
@@ -178,6 +184,7 @@ export class Village {
       u.path = [];
     }
     b.enabled = false;
+    if (b.progress < 1) b.paused = true;
   }
 
   // Вызывается после повторной проверки макета. Сначала готовим пути на копии,
@@ -238,7 +245,7 @@ export class Village {
   private dispatch() {
     for (const b of this.buildings) {
       const { site } = b;
-      if (!b.enabled || this.worker(b)) continue;
+      if (!b.enabled || this.worker(b) || !this.ai.permits(b)) continue;
       const role = site.kind === 'field' ? 'farmer' : site.kind === 'lodge' ? 'woodcutter' :
         site.kind === 'quarry' ? 'miner' : undefined;
       if (site.kind === 'field' && !this.hasFarm(b)) continue;
@@ -248,7 +255,8 @@ export class Village {
         (!role || this.party.residents.get(u.id)!.profession === role));
       if (!u) continue;
       if (station(site)) {
-        const targets = this.nearby(u, site, [site.kind === 'lodge' ? 'wood' : 'stone'], 40, 6);
+        const targets = this.nearby(u, site, [site.kind === 'lodge' ? 'wood' : 'stone'], 40, this.ai.enabled ? 14 : 6);
+        if (this.ai.enabled) byYield(this, u, targets);
         if (!targets.some(t => this.party.gathering.assign(u, t))) continue;
         this.jobs.set(u, b);
         this.stopped.delete(u);
@@ -267,7 +275,7 @@ export class Village {
     }
     if (unit.path.length) return;
     const recipe = recipeFor(site);
-    if (b.progress === 1 && (!recipe || !b.cycle && !this.available(recipe.input))) {
+    if (b.progress === 1 && (!recipe || !b.cycle && (!this.available(recipe.input) || !this.ai.permits(b)))) {
       this.release(unit, true);
       return;
     }
@@ -294,7 +302,7 @@ export class Village {
     }
   }
 
-  public update(dt: number) {
+  public update(dt: number, planning = true) {
     let changed = this.party.update(dt);
     if (this.units.length > hallPlan.places) {
       this.mealTime += dt;
@@ -306,6 +314,7 @@ export class Village {
         changed = true;
       }
     }
+    if (planning && this.ai.update(this, dt)) changed = true;
     this.dispatchTime -= dt;
     if (this.dispatchTime <= 0) {
       this.dispatchTime = 3;

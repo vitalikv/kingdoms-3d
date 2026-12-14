@@ -16,6 +16,7 @@ export interface Building {
   progress: number;
   cycle: number;
   enabled: boolean;
+  paused?: boolean;
 }
 export type BuildIssue = 'water' | 'border' | 'slope' | 'occupied' | 'entry' | 'person' | 'bank' | 'river' | 'blocked';
 export interface SiteCheck { site: Site; issue?: BuildIssue }
@@ -165,11 +166,11 @@ export function checkSite(district: District, kind: BuildingKind, point: PointXZ
 export class SitePlacement extends BuildingPlacement<SiteCheck> {
   private readonly district: District;
 
-  constructor(district: District, kind: BuildingKind, center: PointXZ) {
+  constructor(district: District, kind: BuildingKind, center: PointXZ, exactYaw?: number) {
     const hall = district.env.hall!;
-    let first = checkSite(district, kind, center, hall.yaw);
-    // Ближайшая свободная площадка — подсказка. Игрок может перенести макет.
-    if (first.issue && kind !== 'bridge') {
+    let first = checkSite(district, kind, center, exactYaw ?? hall.yaw);
+    // У игрока есть подсказка. Планировщик проверяет ровно выбранную им точку и угол.
+    if (exactYaw === undefined && first.issue && kind !== 'bridge') {
       search: for (let r = 5; r <= 35; r += 3) {
         // На внешних кольцах постоянный угловой шаг пропускал промежутки между домами.
         const samples = Math.max(16, Math.ceil(2 * Math.PI * r / 3));

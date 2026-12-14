@@ -1,0 +1,124 @@
+import type { ResourceKind } from '../../core/ResourceManager.ts';
+import type { PropHit } from '../interaction/PropPicking.ts';
+import { sourceResource } from '../terrain/Resources.ts';
+import { PROP_KINDS, type PointXZ } from '../terrain/TerrainTypes.ts';
+import { gatheringRate } from '../units/Gathering.ts';
+import type { Unit } from '../units/Party.ts';
+import type { Village } from '../units/Village.ts';
+import type { Economy, Policy } from './Economy.ts';
+import { distance } from './Sites.ts';
+
+const materials = ['wood', 'stone', 'food', 'clay', 'ironOre'] as const;
+const names = { wood: 'древесины', stone: 'камня', food: 'еды', clay: 'глины', ironOre: 'руды', gold: 'золота' };
+
+// Сравниваем выход груза за круговой рейс, включая путь к месту добычи.
+export function byYield(v: Village, unit: Unit, hits: PropHit[]) {
+  const capacity = v.party.gathering.info(unit.id).capacity;
+  const score = ({ patch, kind, index }: PropHit) => {
+    const data = patch[kind], i = index * 6;
+    const p = { x: data[i], z: data[i + 2] };
+    const load = Math.min(capacity, patch.remaining[kind][index]);
+    return load / (5 + distance(unit.position, p) + distance(p, v.env.hall!.entrance));
+  };
+  return hits.sort((a, b) => score(b) - score(a));
+}
+
+export class Supply {
+  // Учитываем только поручения, выданные этим планировщиком. Любой принятый
+  // приказ игрока сразу возвращает управление работником до конца поручения.
+  public readonly assigned = new Set<Unit>();
+  private readonly retry = new Map<ResourceKind, number>();
+  private readonly radius = new Map<ResourceKind, number>();
+  public readonly locations = new Map<ResourceKind, PointXZ>();
+  private bridges = 0;
+  public blocked?: ResourceKind;
+  public toward?: PointXZ;
+
+  public get obstacle() {
+    return this.blocked ? 'Ищем источник ' + names[this.blocked] : '';
+  }
+
+  private failed(v: Village, kind: ResourceKind, radius: number) {
+    const limit = v.env.size * 1.42;
+    this.retry.set(kind, radius >= limit ? 30 : 6);
+    this.radius.set(kind, Math.min(limit, radius * 2));
+    // Направление недоступного месторождения пригодится при выборе берега.
+    if (this.toward) return;
+    let nearest = Infinity;
+    for (const patch of v.env.patches) for (const k of PROP_KINDS) {
+      if (sourceResource[k] !== kind) continue;
+      for (let i = 0; i < patch.remaining[k].length; i++) {
+        if (!patch.remaining[k][i]) continue;
+        const p = { x: patch[k][6 * i], z: patch[k][6 * i + 2] };
+        const d = distance(p, v.env.hall!);
+        if (d < nearest) { nearest = d; this.toward = p; }
+      }
+    }
+  }
+
+  public update(v: Village, e: Economy, policy: Policy) {
+    const gathering = v.party.gathering;
+    const bridges = v.buildings.filter(b => b.site.kind === 'bridge' && b.progress === 1).length;
+    if (this.bridges !== bridges) {
+      this.bridges = bridges;
+      this.retry.clear();
+      this.radius.clear();
+      this.toward = undefined;
+    }
+    for (const [k, n] of this.retry) {
+      if (n <= 1 || e.need(k) <= 0) this.retry.delete(k);
+      else this.retry.set(k, n - 1);
+    }
+    const workers = new Map<ResourceKind, number>();
+    for (const u of v.units) {
+      const job = gathering.info(u.id);
+      if (v.idle(u)) {
+        this.assigned.delete(u);
+        if (job.amount && gathering.deliver(u)) continue;
+      }
+      if (!job.resource || !gathering.busy(u.id)) continue;
+      const k = job.resource;
+      // Не срываем начатую разгрузку. После покрытия потребности сдаём и неполный груз.
+      if (this.assigned.has(u) && job.stage !== 'delivery' && e.need(k) <= 0) {
+        if (gathering.deliver(u)) this.assigned.delete(u);
+        continue;
+      }
+      workers.set(k, (workers.get(k) ?? 0) + 1);
+    }
+
+    // Выбор пары житель + ресурс с учётом профессии и уже заданных поручений.
+    const options = [];
+    for (const k of materials) {
+      if (e.need(k) <= 0 || this.retry.has(k)) continue;
+      if (k === 'food' && e.fed && !e.urgent && v.units.length >= e.target) continue;
+      const weight = k === 'food' ? (e.urgent ? 8 : 2.2) : k === 'wood' ? 2.4 :
+        k === 'stone' ? 2 : k === 'clay' ? 1.2 : .45;
+      for (const u of v.units) {
+        if (!v.idle(u)) continue;
+        const resident = v.party.residents.get(u.id)!;
+        // Свободные гражданские нужны для строек и производственных циклов.
+        const bonus = v.builder(u) && e.completed.size >= 3 ? .78 : 1;
+        options.push({ u, k, score: weight * gatheringRate(resident, k) * bonus });
+      }
+    }
+    let searches = 0;
+    for (const { k, u } of options.sort((a, b) => b.score - a.score)) {
+      if (!v.idle(u) || this.retry.has(k)) continue;
+      const count = workers.get(k) ?? 0;
+      const limit = k === 'wood' && e.need(k) > 24 ? policy.woodcutters :
+        (k === 'food' && e.urgent || k === 'stone' && e.need(k) > 10) ? 2 : 1;
+      if (count >= limit) continue;
+      if (++searches > 3) break;
+      const radius = this.radius.get(k) ?? 80;
+      const hits = byYield(v, u, v.nearby(u, v.env.hall!, [k], radius, k === 'stone' ? 18 : 6));
+      if (!hits.length) { this.failed(v, k, radius); continue; }
+      const hit = hits.find(h => gathering.assign(u, h));
+      if (!hit) continue;
+      const data = hit.patch[hit.kind], i = hit.index * 6;
+      this.locations.set(k, { x: data[i], z: data[i + 2] });
+      this.assigned.add(u);
+      workers.set(k, count + 1);
+    }
+    this.blocked = materials.find(k => this.retry.has(k) && !workers.has(k) && (k !== 'food' || !e.fed));
+  }
+}

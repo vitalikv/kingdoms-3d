@@ -239,6 +239,9 @@ class RenderWorker {
     if (world.site && !['build', 'cancel', 'turn'].includes(cmd.action)) return;
     let error: string | undefined;
     switch (cmd.action) {
+      case 'autopilot':
+        village.ai.setEnabled(cmd.enabled);
+        break;
       case 'begin':
         if (!kinds.includes(cmd.kind)) return;
         this.clearInput();
@@ -322,6 +325,8 @@ class RenderWorker {
       return { id: u.id, label: r.givenName + ' · ' + professions[r.profession], free: v.idle(u) };
     });
     const data: VillageReport = {
+      autopilot: { enabled: v.ai.enabled, goal: v.ai.goal,
+        completed: new Set(v.buildings.filter(b => b.progress === 1).map(b => b.site.kind)).size },
       population: v.units.length, capacity: v.capacity, idle: v.units.filter(u => v.idle(u)).length,
       builders, products: v.products, hungry: v.hungry, mealIn: Math.ceil(mealInterval - v.mealTime),
       draft: site && { id: this.draft, revision: site.revision, kind: site.current.site.kind,
@@ -331,7 +336,7 @@ class RenderWorker {
         const worker = v.worker(b);
         return { id: b.id, kind: b.site.kind, percent: Math.floor(100 * b.progress), enabled: b.enabled,
           worker: worker && v.party.residents.get(worker.id)!.givenName, farm: b.site.kind !== 'field' || v.hasFarm(b),
-          cycle: Math.floor(b.cycle) };
+          cycle: Math.floor(b.cycle), waiting: !v.ai.permits(b) };
       }),
     };
     const next = JSON.stringify(data);
@@ -497,7 +502,7 @@ class RenderWorker {
     const v = this.world!.village;
     let changed = false;
     this.clock.advance(performance.now(), dt => {
-      const active = v ? v.update(dt) : this.world!.party.update(dt);
+      const active = v ? v.update(dt, !this.world!.site) : this.world!.party.update(dt);
       changed ||= active;
       return active || !!v?.ticking;
     });

@@ -105,6 +105,7 @@ export class Gathering {
   public onDepleted?: (target: PropHit) => void;
   public stores?: () => { entrance: PointXZ; yaw: number }[];
   public autoTarget?: (unit: Unit, target: PropHit) => boolean;
+  public endTrip?: (unit: Unit, target: PropHit) => boolean;
   public productivity?: (unit: Unit) => number;
   private readonly jobs = new Map<UnitId, Job>();
   private readonly cargo = new Map<UnitId, Cargo>();
@@ -227,6 +228,7 @@ export class Gathering {
   }
 
   private resume(unit: Unit, target: PropHit): void {
+    if (this.endTrip?.(unit, target)) return;
     const route = this.route(unit);
     const options = remaining(target) ? [target] : nearby(this.env, target);
     for (const next of options) {

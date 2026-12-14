@@ -10,6 +10,15 @@
 .village-row {display:flex;align-items:center;gap:6px}
 #village-tools .tool {height:39px;font-size:14px;padding:0 12px}
 #build-list {color:#ffd990;border-color:#deb56a}
+#autopilot[aria-pressed=true] {background:#214932f5;color:#e3ffd3;border-color:#a4d288}
+#autopilot[aria-pressed=true] svg {color:#c3ef9b;stroke-width:3}
+#autopilot[aria-pressed=true] path:first-child,#autopilot[aria-pressed=false] path:last-child {display:none}
+#ai-status {width:min(330px,100%);margin-top:5px;padding:8px 10px 7px;background:#10201deb;border:1px solid #d5b47670;border-radius:4px;color:#faeccd;font-size:13px;pointer-events:none}
+#ai-status b {font-variant-numeric:tabular-nums;color:#ffda8b;padding-right:6px;border-right:1px solid #d5b47670}
+#ai-progress {display:block;width:100%;margin-top:6px;height:5px;accent-color:#adde93;border:0;border-radius:3px;overflow:hidden;background:#4b5548}
+#ai-progress::-webkit-progress-bar {background:#4b5548}
+#ai-progress::-webkit-progress-value {background:#adde93}
+#village-tools:has(#projects:not([hidden])) #ai-status {display:none}
 #village-tools #save-game {padding:0;min-width:40px}
 #idle-unit {font-variant-numeric:tabular-nums}
 #objective {margin-top:5px;width:fit-content;font-size:13px;border-radius:3px;color:#fbeac7;background:#10201ddc;padding:6px 10px;text-shadow:0 1px 3px #000;pointer-events:none}
@@ -63,6 +72,10 @@
   .playing:has(#village:not([hidden])) #stats-button :is(b,span) {display:none}
   #village-tools .tool {padding:0 8px;min-width:35px;font-size:12px}
   #village-tools #save-game {min-width:35px}
+  #village-tools #autopilot {padding:0 6px}
+  #autopilot > span span {display:none}
+  #ai-status {font-size:12px;width:min(295px,100%);padding:6px 8px}
+  #hud:has(#ai-status:not([hidden])) #source {top:calc(var(--edge) + 270px)}
   #objective {font-size:11px}
   #projects {max-height:calc(100svh - var(--edge)*2 - 199px)}
   #hud:has(#village:not([hidden])) #source {top:calc(var(--edge) + 224px);width:calc(100% - 2*var(--edge))}
@@ -73,6 +86,8 @@
 }
 @media (max-width:370px) {
   #build-list svg {display:none}
+  #village-tools > .village-row {gap:3px}
+  #village-tools #autopilot {gap:3px;padding:0 4px}
   #village-tools .tool {font-size:11px;padding:0 6px}
 }
 @media (max-height:540px) {

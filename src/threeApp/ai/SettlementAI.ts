@@ -1,0 +1,182 @@
+import { builders, inviteCost, kinds, plans, recipes, trades, type BuildingKind } from '../../core/Buildings.ts';
+import { professions } from '../../core/Residents.ts';
+import type { Building } from '../terrain/Construction.ts';
+import type { PropHit } from '../interaction/PropPicking.ts';
+import { sourceResource } from '../terrain/Resources.ts';
+import type { Unit } from '../units/Party.ts';
+import type { Village } from '../units/Village.ts';
+import { economy, priority, standardPolicy, type Economy, type Policy } from './Economy.ts';
+import { distance, Sites } from './Sites.ts';
+import { Supply } from './Supply.ts';
+
+export interface AIState {
+  enabled: boolean;
+  traded: boolean;
+  gathering: number[];
+}
+
+const sale = trades.findIndex(t => t.input.tools && t.output.gold);
+const purchase = trades.findIndex(t => t.input.gold && t.output.food);
+
+export class SettlementAI {
+  public enabled = false;
+  public traded = false;
+  public goal = '';
+  public policy: Policy = standardPolicy;
+  private readonly supply = new Supply();
+  private readonly sites = new Sites();
+  private readonly retry = new Map<BuildingKind, number>();
+  private timer = 0;
+  private needs?: Economy;
+  private lastProgress = '';
+  private waiting = 0;
+
+  public setEnabled(enabled: boolean) {
+    this.enabled = enabled;
+    this.timer = 0;
+    this.goal = enabled ? 'Оцениваем запасы и участки' : '';
+    this.needs = undefined;
+  }
+
+  public release(u: Unit) { this.supply.assigned.delete(u); }
+
+  public endTrip(u: Unit, hit: PropHit, automatic: boolean) {
+    if (!this.enabled || (!automatic && !this.supply.assigned.has(u))) return false;
+    return !hit.patch.remaining[hit.kind][hit.index] ||
+      !!this.needs && this.needs.need(sourceResource[hit.kind]) <= 0;
+  }
+
+  public save(units: Unit[]): AIState {
+    return { enabled: this.enabled, traded: this.traded, gathering: units.flatMap((u, i) =>
+      this.supply.assigned.has(u) ? [i] : []) };
+  }
+
+  public restore(units: Unit[], state?: AIState) {
+    if (!state) return;
+    this.setEnabled(state.enabled === true);
+    this.traded = state.traded === true;
+    for (const i of state.gathering) if (units[i]) this.supply.assigned.add(units[i]);
+  }
+
+  // Действующую партию всегда доводим до конца. Автоматический запуск
+  // следующей зависит от остатка потребности, в том числе у других зданий.
+  public permits(b: Building) {
+    const e = this.needs;
+    if (!this.enabled || !e || b.cycle || b.progress < 1) return true;
+    switch (b.site.kind) {
+      case 'sawmill': return e.projected.boards < (e.cost.boards ?? 0);
+      case 'kiln': return e.projected.bricks < (e.cost.bricks ?? 0);
+      case 'smithy': return !this.traded && !e.projected.tools &&
+        e.projected.boards >= e.reservedBoards + recipes.smithy.input.boards;
+      case 'lodge': return e.need('wood') > 0;
+      case 'quarry': return e.need('stone') > 0;
+      default: return true;
+    }
+  }
+
+  private invite(v: Village, e: Economy) {
+    if (v.units.length >= e.target || v.hungry) return;
+    const reserve = v.units.length + 1;
+    if (v.stock.get('food') < inviteCost + reserve) return;
+    const demand = { woodcutter: e.need('wood') > 40 ? 2 : 1, farmer: e.fed ? 1 : 2,
+      miner: e.need('stone') + e.need('clay') > 0 ? 2 : 1 };
+    const score = (role: typeof builders[number]) =>
+      demand[role] - v.units.filter(u => v.party.residents.get(u.id)!.profession === role).length;
+    const role = [...builders].sort((a, b) => score(b) - score(a))[0];
+    const error = v.invite(role);
+    return error ?? 'Новый житель · ' + professions[role];
+  }
+
+  private construct(v: Village, e: Economy) {
+    for (const [k, n] of this.retry) {
+      if (n <= 1) this.retry.delete(k);
+      else this.retry.set(k, n - 1);
+    }
+    const workers = v.units.filter(u => v.builder(u) && (v.idle(u) ||
+      (this.supply.assigned.has(u) && v.party.gathering.info(u.id).stage !== 'delivery')));
+    const score = (u: Unit) => {
+      const job = v.party.gathering.info(u.id);
+      return (v.idle(u) ? 0 : 25 + job.amount) + distance(u.position, v.env.hall!.entrance);
+    };
+    workers.sort((a, b) => score(a) - score(b));
+    const sites = v.buildings.filter(b => b.progress < 1);
+    const unfinished = sites.find(b => !b.paused && !v.worker(b));
+    if (unfinished && workers.some(u => !v.resume(unfinished, u)))
+      return 'Продолжаем · ' + plans[unfinished.site.kind].title;
+    if (!workers.length || sites.filter(b => v.worker(b)).length >= this.policy.construction) return;
+    const blocked = !!this.supply.blocked;
+    const candidates = e.missing.filter(k => !this.retry.has(k) && (k !== 'bridge' || this.sites.crossing) &&
+      priority(k, e, blocked) && v.available(plans[k].cost));
+    candidates.sort((a, b) => priority(b, e, blocked) - priority(a, e, blocked));
+    const kind = candidates[0];
+    if (!kind) return;
+    // Держим материалы для жилья и для открытия недоступных месторождений.
+    if (e.missing.includes('house') && !this.retry.has('house') && !e.urgent && kind !== 'house' && !blocked) return;
+    if (blocked && e.missing.includes('bridge') && kind !== 'bridge' && this.sites.crossing && !e.urgent &&
+        this.supply.blocked !== 'wood' && this.supply.blocked !== 'stone') return;
+    const target = kind === 'lodge' ? this.supply.locations.get('wood') :
+      kind === 'quarry' ? this.supply.locations.get('stone') : undefined;
+    const site = this.sites.find(v, kind, target);
+    if (!site) {
+      this.retry.set(kind, 3);
+      return 'Ищем участок · ' + plans[kind].title;
+    }
+    const builder = workers.sort((a, b) => score(a) + distance(a.position, site.entrance) -
+      score(b) - distance(b.position, site.entrance))[0];
+    const error = v.build(site, builder.id);
+    if (error) { this.retry.set(kind, 2); return error; }
+    return 'Начинаем · ' + plans[kind].title;
+  }
+
+  private status(v: Village, e: Economy) {
+    const active = v.buildings.find(b => b.progress < 1 && v.worker(b));
+    if (active) return 'Строим · ' + plans[active.site.kind].title;
+    const paused = v.buildings.find(b => b.paused && b.progress < 1);
+    if (paused) return 'На паузе · ' + plans[paused.site.kind].title;
+    if (e.completed.size === kinds.length && !e.urgent)
+      return this.traded ? 'Все проекты готовы · хозяйство работает' :
+        this.supply.obstacle || 'Все проекты готовы · готовим обмен';
+    if (e.urgent) return 'Пополняем запасы еды';
+    if (this.supply.blocked) return this.supply.obstacle;
+    if (e.missing.includes('house')) return 'Собираем на первый дом';
+    if (e.missing.includes('bridge') && !this.sites.crossing)
+      return this.sites.surveyed ? 'Подходящей переправы пока нет' : 'Ищем место для моста';
+    if (e.need('wood') > 0 || e.need('stone') > 0) return 'Заготавливаем материалы';
+    if (e.missing.includes('smithy') || e.missing.includes('market')) return 'Готовим доски и кирпичи';
+    return 'Подбираем площадку и строителя';
+  }
+
+  public update(v: Village, dt: number) {
+    if (!this.enabled || !v.env.hall || !v.units.length) return false;
+    this.timer -= dt;
+    if (this.timer > 0) return false;
+    this.timer = 2;
+    const e = economy(v, this.policy, this.traded);
+    this.needs = e;
+    this.sites.observe(v);
+    if (e.missing.includes('bridge')) this.sites.survey(v, this.supply.toward);
+    const market = v.buildings.find(b => b.site.kind === 'market' && b.progress === 1);
+    let note: string | undefined;
+    if (market && !this.traded && v.available(trades[sale].input) && !v.trade(market, sale)) {
+      this.traded = true;
+      note = 'Инструмент продан на рынке';
+    }
+    if (market && e.urgent && v.available(trades[purchase].input) && !v.trade(market, purchase))
+      note = 'Покупаем еду на рынке';
+    const arrival = this.invite(v, e);
+    const construction = this.construct(v, e);
+    this.supply.update(v, e, this.policy);
+    this.goal = construction ?? note ?? arrival ?? this.status(v, e);
+    const progress = [v.units.length, v.buildings.length, e.completed.size, v.stock.get('wood'),
+      v.stock.get('stone'), v.stock.get('clay'), v.products.boards, v.products.bricks].join('/');
+    this.waiting = progress === this.lastProgress ? this.waiting + this.timer : 0;
+    this.lastProgress = progress;
+    if (this.waiting >= 60 && e.missing.length && !construction) {
+      this.waiting = 0;
+      this.retry.clear();
+      this.sites.reconsider();
+      this.goal = this.supply.obstacle || this.status(v, e);
+    }
+    return true;
+  }
+}

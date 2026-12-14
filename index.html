@@ -103,9 +103,17 @@
               <svg viewBox="0 0 24 24"><path d="M3 11 12 3l9 8M5 10v11h14V10M10 21v-7h4v7"/></svg>Строить
             </button>
             <button type="button" class="tool" id="idle-unit" title="Выбрать следующего свободного жителя"></button>
+            <button type="button" class="tool" id="autopilot" aria-label="Автопилот" aria-pressed="false" aria-controls="ai-status">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3 16 10 5 17Z"/><path d="M6 4v12M14 4v12"/></svg>
+              <span>Авто<span>пилот</span></span>
+            </button>
             <button type="button" class="tool" id="save-game" title="Сохранить поселение в браузере" aria-label="Сохранить поселение">
               <svg viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H3V3zM7 3v6h9V3M7 21v-8h10v8M13 5v2"/></svg>
             </button>
+          </div>
+          <div id="ai-status" hidden>
+            <div class="village-row"><b id="ai-count"></b><span id="ai-goal"></span></div>
+            <progress id="ai-progress" aria-label="Завершённые типы построек"></progress>
           </div>
           <div id="objective"></div>
           <section id="projects" class="village-card" hidden>

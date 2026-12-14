@@ -42,6 +42,7 @@ export interface PointerMessage {
 }
 
 export type VillageAction =
+  | { action: 'autopilot'; enabled: boolean }
   | { action: 'begin'; kind: BuildingKind }
   | { action: 'build'; revision: number; draft: number; builder: UnitId }
   | { action: 'turn' | 'cancel' | 'idle' | 'save' }
@@ -51,6 +52,7 @@ export type VillageAction =
   | { action: 'trade'; building: number; deal: number };
 
 export interface VillageReport {
+  autopilot: { enabled: boolean; goal: string; completed: number };
   population: number;
   capacity: number;
   idle: number;
@@ -67,6 +69,7 @@ export interface VillageReport {
     worker?: string;
     enabled: boolean;
     farm: boolean;
+    waiting: boolean;
     cycle: number;
   }[];
 }

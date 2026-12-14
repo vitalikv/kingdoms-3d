@@ -336,6 +336,58 @@ test('поселение вырастает с 5 до 30 жителей за с�
   }
 });
 
+const supplies: [PropKind, number, number, number][] = [
+  ['pine', -15, -12, 300], ['rock', 14, -10, 90], ['berry', 13, -2, 100],
+  ['clay', -13, -3, 25], ['ironOre', 18, -6, 12],
+];
+
+test('автопилот не засчитывает несуществующую переправу и выполняет остальные проекты', () => {
+  const v = setup(flat, supplies);
+  try {
+    v.ai.setEnabled(true);
+    until(v, () => v.buildings.filter(b => b.progress === 1).length === kinds.length - 1, 1500);
+    tick(v, 20);
+    assert.ok(!v.buildings.some(b => b.site.kind === 'bridge'));
+    assert.equal(new Set(v.buildings.map(b => b.site.kind)).size, 11);
+    assert.match(v.ai.goal, /переправ/);
+  } finally { v.party.dispose(); }
+});
+
+test('автопилот получает глину для кирпича с другого берега только после завершения моста', () => {
+  const river = (x: number, z: number) => z > 6 && z < 17 ? -1 : flat(x, z);
+  const v = setup(river, supplies.map(item => item[0] === 'clay' ? ['clay', -6, 21, 25] : item));
+  try {
+    v.ai.setEnabled(true);
+    until(v, () => v.buildings.some(b => b.site.kind === 'bridge' && b.progress === 1), 900);
+    assert.equal(v.stock.get('clay'), 0);
+    assert.equal(v.env.patches[0].remaining.clay[0], 25);
+    until(v, () => v.buildings.some(b => b.site.kind === 'market' && b.progress === 1), 1000);
+    assert.ok(v.env.patches[0].remaining.clay[0] <= 25 - 12);
+    assert.equal(v.ai.enabled, true);
+  } finally { v.party.dispose(); }
+});
+
+test('автопилот уважает ручную паузу и возобновляет стройку после смены поручения', () => {
+  const v = setup();
+  try {
+    v.stock.set('wood', 20);
+    v.stock.set('stone', 5);
+    const b = build(v, 'house', 10, -5);
+    v.pause(b);
+    v.ai.setEnabled(true);
+    tick(v, 8);
+    assert.equal(b.progress, 0);
+    assert.equal(v.worker(b), undefined);
+    assert.equal(v.resume(b, v.units[0]), undefined);
+    until(v, () => b.progress > .15);
+    v.party.onCommand!(v.units[0]);
+    finish(v, b);
+    assert.equal(v.capacity, 8);
+    assert.equal(v.stock.get('wood'), 0);
+    assert.equal(v.stock.get('stone'), 0);
+  } finally { v.party.dispose(); }
+});
+
 test('на стартовой поляне хватает места для дома и доступны материалы и еда на каждом типе карты', () => {
   for (const type of [0, 1, 2]) {
     const env = generateEnvironment({ ...settings, type });

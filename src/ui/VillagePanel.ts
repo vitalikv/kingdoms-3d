@@ -46,6 +46,7 @@ export class VillagePanel {
     button('build-list').onclick = () => this.open(this.menu.hidden);
     button('idle-unit').onclick = () => { this.open(false); this.send({ action: 'idle' }); };
     button('save-game').onclick = () => this.send({ action: 'save' });
+    button('autopilot').onclick = () => this.send({ action: 'autopilot', enabled: !this.state?.autopilot.enabled });
     button('blueprints').onclick = () => { this.registry = false; this.projects(); };
     button('registry').onclick = () => { this.registry = true; this.projects(); };
     button('close-projects').onclick = () => this.open(false);
@@ -146,6 +147,16 @@ export class VillagePanel {
     el('village-tools').hidden = drafting;
     button('idle-unit').textContent = 'Свободны · ' + data.idle;
     button('idle-unit').disabled = !data.idle;
+    const ai = data.autopilot;
+    const toggle = button('autopilot');
+    toggle.setAttribute('aria-pressed', String(ai.enabled));
+    toggle.title = ai.enabled ? 'Отключить автопилот и сохранить поручения' : 'Поручить жителям развитие поселения';
+    el('ai-status').hidden = !ai.enabled;
+    el('ai-count').textContent = ai.completed + '/' + kinds.length;
+    el('ai-goal').textContent = ai.goal;
+    const progress = el('ai-progress') as HTMLProgressElement;
+    progress.max = kinds.length;
+    progress.value = ai.completed;
     this.refresh();
   }
 
@@ -156,6 +167,7 @@ export class VillagePanel {
     const food = stock.get('food');
     const goal = el('objective');
     goal.classList.toggle('shortage', s.hungry);
+    goal.hidden = s.autopilot.enabled && s.population <= 5;
     if (s.population > 5) {
       goal.textContent = (s.hungry ? 'Голод · работа −25% · ' : '') + 'Питание через ' + s.mealIn + ' с · ' + s.population + ' еды';
     } else if (s.capacity > 5) {
@@ -256,6 +268,7 @@ export class VillagePanel {
         }
         cost.textContent = !b.enabled ? 'Приостановлено' : !b.farm ? 'Нужна ферма в пределах 30 м' :
           b.worker ? b.worker + (recipe ? ' · ' + b.cycle + ' с' : '') :
+          b.waiting ? 'Автопилот · запасов достаточно' :
           recipe && !b.cycle && !this.enough(recipe.input) ? 'Нет сырья' : 'Ожидание работника или источника';
         action(b.enabled ? 'Приостановить' : 'Запустить', () => ({ action: b.enabled ? 'pause' : 'enable', building }));
       }

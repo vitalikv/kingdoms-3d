@@ -10,9 +10,11 @@ import type { PropHit } from '../interaction/PropPicking.ts';
 import type { WorkSave } from './Gathering.ts';
 import type { UnitName } from './Roster.ts';
 import type { Village } from './Village.ts';
+import type { AIState } from '../ai/SettlementAI.ts';
 
 export interface SaveGame {
   version: 1;
+  ai?: AIState;
   settings: MapSettings;
   hall: PointXZ & { yaw: number };
   deposits: [number, PropKind, number, number][];
@@ -65,7 +67,7 @@ export function saveGame(v: Village, settings: MapSettings): SaveGame {
   });
   const stock = Object.fromEntries(resourceKinds.map(k => [k, v.stock.get(k)]));
   return structuredClone({
-    version: 1, settings, hall: { x, z, yaw }, deposits, stock, residents,
+    version: 1, settings, hall: { x, z, yaw }, deposits, stock, residents, ai: v.ai.save(v.units),
     products: v.products, buildings: v.buildings, mealTime: v.mealTime, hungry: v.hungry,
   });
 }
@@ -111,4 +113,5 @@ export function restoreGame(v: Village, data: SaveGame, deplete: (target: PropHi
     }
     unit.sync();
   }
+  v.ai.restore(v.units, data.ai);
 }
