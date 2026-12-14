@@ -11,10 +11,12 @@ import type { WorkSave } from './Gathering.ts';
 import type { UnitName } from './Roster.ts';
 import type { Village } from './Village.ts';
 import type { AIState } from '../ai/SettlementAI.ts';
+import type { GameSpeed } from '../worker/GameClock.ts';
 
 export interface SaveGame {
   version: 1;
   ai?: AIState;
+  speed?: GameSpeed;
   settings: MapSettings;
   hall: PointXZ & { yaw: number };
   deposits: [number, PropKind, number, number][];
@@ -46,7 +48,7 @@ export function readSave(raw: string): SaveGame {
 }
 
 /** Карта воспроизводится по коду. Храним только изменившиеся остатки и состояние игры. */
-export function saveGame(v: Village, settings: MapSettings): SaveGame {
+export function saveGame(v: Village, settings: MapSettings, speed: GameSpeed = 1): SaveGame {
   const { x, z, yaw } = v.env.hall!;
   const deposits: SaveGame['deposits'] = [];
   for (const [i, patch] of v.env.patches.entries()) for (const kind of PROP_KINDS) {
@@ -67,7 +69,7 @@ export function saveGame(v: Village, settings: MapSettings): SaveGame {
   });
   const stock = Object.fromEntries(resourceKinds.map(k => [k, v.stock.get(k)]));
   return structuredClone({
-    version: 1, settings, hall: { x, z, yaw }, deposits, stock, residents, ai: v.ai.save(v.units),
+    version: 1, settings, speed, hall: { x, z, yaw }, deposits, stock, residents, ai: v.ai.save(v.units),
     products: v.products, buildings: v.buildings, mealTime: v.mealTime, hungry: v.hungry,
   });
 }

@@ -5,6 +5,7 @@ import { kinds, mealInterval, plans, recipes } from '../src/core/Buildings.ts';
 import { economy, standardPolicy } from '../src/threeApp/ai/Economy.ts';
 import { readSave, restoreGame, saveGame } from '../src/threeApp/units/SaveGame.ts';
 import type { Village } from '../src/threeApp/units/Village.ts';
+import { GameClock } from '../src/threeApp/worker/GameClock.ts';
 import { simulate, start } from '../tools/autopilot.ts';
 
 const settings = { type: 0, size: 1024, seed: 24178 };
@@ -82,9 +83,13 @@ test('загрузка в середине стройки возобновляе
   try {
     original.ai.setEnabled(true);
     tick(original, 50);
-    const saved = readSave(JSON.stringify(saveGame(original, settings)));
+    const saved = readSave(JSON.stringify(saveGame(original, settings, 8)));
     assert.ok(saved.buildings.some(b => b.progress < 1));
-    const manual = readSave(JSON.stringify({ ...saved, ai: undefined }));
+    assert.equal(new GameClock(saved.speed).speed, 8);
+    const manual = readSave(JSON.stringify({ ...saved, ai: undefined, speed: undefined }));
+    assert.equal(new GameClock(manual.speed).speed, 1);
+    const invalid = readSave(JSON.stringify({ ...saved, speed: 5000 }));
+    assert.equal(new GameClock(invalid.speed).speed, 1);
     restored.ai.restore([], manual.ai);
     assert.equal(restored.ai.enabled, false);
     restoreGame(restored, saved, () => {});

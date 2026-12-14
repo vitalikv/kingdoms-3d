@@ -45,6 +45,7 @@ export class VillagePanel {
     for (const role of builders) this.recruit.add(new Option(professions[role], role));
     button('build-list').onclick = () => this.open(this.menu.hidden);
     button('idle-unit').onclick = () => { this.open(false); this.send({ action: 'idle' }); };
+    button('game-speed').onclick = () => this.send({ action: 'speed' });
     button('save-game').onclick = () => this.send({ action: 'save' });
     button('autopilot').onclick = () => this.send({ action: 'autopilot', enabled: !this.state?.autopilot.enabled });
     button('blueprints').onclick = () => { this.registry = false; this.projects(); };
@@ -145,8 +146,14 @@ export class VillagePanel {
     el('stage').classList.toggle('building', drafting);
     el('stage').classList.toggle('placing', drafting);
     el('village-tools').hidden = drafting;
-    button('idle-unit').textContent = 'Свободны · ' + data.idle;
+    el('idle-count').textContent = String(data.idle);
+    button('idle-unit').setAttribute('aria-label', 'Выбрать свободного жителя. Свободны ' + data.idle);
     button('idle-unit').disabled = !data.idle;
+    const speed = button('game-speed');
+    el('speed-value').textContent = data.speed + '×';
+    speed.classList.toggle('accelerated', data.speed > 1);
+    speed.title = 'Скорость игры ' + data.speed + '×. Нажмите, чтобы изменить';
+    speed.setAttribute('aria-label', speed.title);
     const ai = data.autopilot;
     const toggle = button('autopilot');
     toggle.setAttribute('aria-pressed', String(ai.enabled));

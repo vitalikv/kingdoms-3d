@@ -1,7 +1,23 @@
-/** Время движения и работы на одной карте. Вход в меню сохраняет долю шага. */
+const speeds = [1, 2, 4, 8] as const;
+export type GameSpeed = typeof speeds[number];
+
+/** Время поселения на одной карте. Вход в меню сохраняет долю шага. */
 export class GameClock {
   private last?: number;
   private fraction = 0;
+  private speedIndex: number;
+
+  constructor(speed: GameSpeed = 1) {
+    this.speedIndex = Math.max(0, speeds.indexOf(speed));
+  }
+
+  public get speed(): GameSpeed {
+    return speeds[this.speedIndex];
+  }
+
+  public cycleSpeed(): void {
+    this.speedIndex = (this.speedIndex + 1) % speeds.length;
+  }
 
   public get running(): boolean {
     return this.last !== undefined;
@@ -17,7 +33,7 @@ export class GameClock {
 
   public advance(now: number, update: (seconds: number) => boolean): boolean {
     if (this.last === undefined || now <= this.last) return false;
-    this.fraction += (now - this.last) * 60 / 1000;
+    this.fraction += (now - this.last) * this.speed * 60 / 1000;
     this.last = now;
     const steps = Math.floor(this.fraction + 1e-9);
     this.fraction -= steps;

@@ -14,7 +14,7 @@ import { cargoLimit, gatheringRate } from '../src/threeApp/units/Gathering.ts';
 import { Party } from '../src/threeApp/units/Party.ts';
 import { unitNames, type UnitName } from '../src/threeApp/units/Roster.ts';
 import { Wardrobe } from '../src/threeApp/units/Wardrobe.ts';
-import { GameClock } from '../src/threeApp/worker/GameClock.ts';
+import { GameClock, type GameSpeed } from '../src/threeApp/worker/GameClock.ts';
 
 const file = await readFile(new URL('../src/assets/wardrobe.glb', import.meta.url));
 const wardrobe = new Wardrobe(await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, ''));
@@ -235,16 +235,41 @@ test('исчезновение залежи учитывает берег, со�
   party.dispose();
 });
 
-test('одинаковый игровой шаг при разных FPS и паузе в меню, в том числе без скелета', () => {
-  function run(fps: number, pause: boolean) {
+test('ускорение меняет число шагов, сохраняя их длительность и накопленную долю', () => {
+  const clock = new GameClock();
+  let steps = 0;
+  const step = (dt: number) => {
+    assert.equal(dt, 1 / 60);
+    steps++;
+    return true;
+  };
+  clock.start(0);
+  clock.advance(10, step);
+  assert.equal(steps, 0);
+  clock.cycleSpeed();
+  clock.advance(15, step);
+  assert.equal(steps, 1);
+  let now = 15, expected = 1;
+  for (const speed of [2, 4, 8, 1]) {
+    assert.equal(clock.speed, speed);
+    now += 1000;
+    expected += speed * 60;
+    clock.advance(now, step);
+    assert.equal(steps, expected);
+    clock.cycleSpeed();
+  }
+});
+
+test('одинаковая добыча при разных FPS, ускорении и паузе в меню, в том числе без скелета', () => {
+  function run(fps: number, pause: boolean, speed: GameSpeed = 1) {
     const { party, units: [unit], gathering, target, patch, stock } = setup(['Miner'], [['clay', 90]]);
     assert.ok(gathering.assign(unit, target('clay')));
     if (pause) unit.release();
-    const clock = new GameClock();
+    const clock = new GameClock(speed);
     const step = (dt: number) => party.update(dt);
     clock.start(0);
     let offset = 0;
-    for (let i = 1; i <= 60 * fps; i++) {
+    for (let i = 1; i <= 60 * fps / speed; i++) {
       const now = i * 1000 / fps;
       clock.advance(now + offset, step);
       if (pause && i === 6 * fps) {
@@ -262,4 +287,5 @@ test('одинаковый игровой шаг при разных FPS и па
   const reference = run(60, false);
   assert.deepEqual(run(30, true), reference);
   assert.deepEqual(run(4, true), reference);
+  assert.deepEqual(run(4, true, 8), reference);
 });

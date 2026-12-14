@@ -2,6 +2,7 @@ import type { MapSettings } from '@/core/MapSettings';
 import type { BuildingKind, Goods, Profession } from '@/core/Buildings';
 import type { BuildIssue } from '../terrain/Construction';
 import type { SaveGame } from '../units/SaveGame';
+import type { GameSpeed } from './GameClock';
 import type { ResourceKind } from '@/core/ResourceManager';
 import type { WorkInfo } from '../units/Gathering';
 import type { Inventory, InventoryCommand } from '@/core/Inventory';
@@ -45,13 +46,14 @@ export type VillageAction =
   | { action: 'autopilot'; enabled: boolean }
   | { action: 'begin'; kind: BuildingKind }
   | { action: 'build'; revision: number; draft: number; builder: UnitId }
-  | { action: 'turn' | 'cancel' | 'idle' | 'save' }
+  | { action: 'turn' | 'cancel' | 'idle' | 'speed' | 'save' }
   | { action: 'invite'; role: Profession; population: number }
   | { action: 'resume'; building: number; builder: UnitId }
   | { action: 'pause' | 'enable' | 'locate'; building: number }
   | { action: 'trade'; building: number; deal: number };
 
 export interface VillageReport {
+  speed: GameSpeed;
   autopilot: { enabled: boolean; goal: string; completed: number };
   population: number;
   capacity: number;

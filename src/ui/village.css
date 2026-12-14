@@ -20,7 +20,9 @@
 #ai-progress::-webkit-progress-value {background:#adde93}
 #village-tools:has(#projects:not([hidden])) #ai-status {display:none}
 #village-tools #save-game {padding:0;min-width:40px}
-#idle-unit {font-variant-numeric:tabular-nums}
+#idle-unit,#game-speed {font-variant-numeric:tabular-nums}
+#idle-unit svg {display:none}
+#game-speed.accelerated {background:#4b371cf5;color:#ffdf9a;border-color:#efc37a}
 #objective {margin-top:5px;width:fit-content;font-size:13px;border-radius:3px;color:#fbeac7;background:#10201ddc;padding:6px 10px;text-shadow:0 1px 3px #000;pointer-events:none}
 #village .shortage {color:#ffb79b}
 .village-card,#village-notice {background:var(--jade);border:1px solid #cfb17a;border-radius:6px;padding:12px 15px;box-shadow:inset 0 0 0 3px #101b18,inset 0 0 0 4px #d9b46938,0 6px 18px #0006;font-size:14px}
@@ -64,12 +66,15 @@
   #projects {padding:10px;max-height:calc(100svh - var(--edge)*2 - 99px)}
   #project-items small {max-width:127px}
 }
-@media (max-width:539px) {
-  #village-tools {top:calc(var(--edge) + 152px)}
-  .playing.building #webgl-stats {--stats-top:calc(var(--edge) + var(--top-height)*3 + 19px)}
+@media (max-width:620px) {
   .playing:has(#village:not([hidden])) #stats-button {display:flex;justify-content:center;width:var(--top-height);padding:0}
   .playing:has(#village:not([hidden])) #stats-button svg {display:block}
   .playing:has(#village:not([hidden])) #stats-button :is(b,span) {display:none}
+}
+@media (max-width:539px) {
+  #village-tools {top:calc(var(--edge) + 152px)}
+  .playing.building #webgl-stats {--stats-top:calc(var(--edge) + var(--top-height)*3 + 19px)}
+  #game-speed svg {display:none}
   #village-tools .tool {padding:0 8px;min-width:35px;font-size:12px}
   #village-tools #save-game {min-width:35px}
   #village-tools #autopilot {padding:0 6px}
@@ -83,6 +88,10 @@
   #civic-actions {gap:5px}
   #civic-actions button,#civic-actions select {padding:4px 6px}
   #civic-title {font-size:17px}
+}
+@media (max-width:429px) {
+  #idle-unit svg {display:block}
+  #idle-unit > span span:first-child {display:none}
 }
 @media (max-width:370px) {
   #build-list svg {display:none}

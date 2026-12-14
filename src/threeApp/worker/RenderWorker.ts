@@ -105,7 +105,7 @@ class RenderWorker {
         switch (msg.type) {
           case 'village':
             if (msg.mapId !== this.mapId || !this.world.village || !this.world.env.hall) return;
-            this.advanceGame();
+            if (this.advanceGame()) this.appearanceChanged = true;
             this.villageCommand(this.world, msg);
             this.updateOrder(false);
             this.startGame();
@@ -287,8 +287,11 @@ class RenderWorker {
           this.appearanceChanged = true;
         }
         break;
+      case 'speed':
+        this.clock.cycleSpeed();
+        break;
       case 'save':
-        send({ type: 'saved', mapId: this.mapId, data: saveGame(village, this.settings!) });
+        send({ type: 'saved', mapId: this.mapId, data: saveGame(village, this.settings!, this.clock.speed) });
         break;
       case 'pause':
         village.pause(building!);
@@ -325,6 +328,7 @@ class RenderWorker {
       return { id: u.id, label: r.givenName + ' · ' + professions[r.profession], free: v.idle(u) };
     });
     const data: VillageReport = {
+      speed: this.clock.speed,
       autopilot: { enabled: v.ai.enabled, goal: v.ai.goal,
         completed: new Set(v.buildings.filter(b => b.progress === 1).map(b => b.site.kind)).size },
       population: v.units.length, capacity: v.capacity, idle: v.units.filter(u => v.idle(u)).length,
@@ -403,7 +407,7 @@ class RenderWorker {
         this.monitor.setup = { settlementMs: performance.now() - start, readyMs: 0 };
       }
       this.mapId = request.id;
-      this.clock = new GameClock();
+      this.clock = new GameClock(request.saved?.speed);
       this.world.party.gathering.stock.onChange = (kind, amount) =>
         send({ type: 'stock', mapId: request.id, kind, amount });
       const population = this.world.party.residents.size;
